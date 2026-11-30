@@ -23,7 +23,7 @@ Data Sets/
 # --- Runtime logs ---
 logs/
 
-# --- Tableau workbook (project now uses Streamlit) ---
+# --- Tableau workbook (legacy) ---
 *.twb
 
 # --- Editor & OS artifacts ---
@@ -31,3 +31,6 @@ logs/
 *.egg-info/
 *.~lock.*
 docs/archive
+
+# --- Built web assets (scripts/build_assets.py) ---
+dash_app/_build/

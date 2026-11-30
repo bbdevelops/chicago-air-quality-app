@@ -1,0 +1,199 @@
+{
+ "city_daily": {
+  "columns": [
+   "date",
+   "pm25_mean",
+   "no2_mean",
+   "complaint_count",
+   "spike_sensor_days"
+  ],
+  "data": [
+   [
+    "2026-02-14T00:00:00.000",
+    23.171586014510012,
+    14.561075232451765,
+    3,
+    1
+   ]
+  ],
+  "index": [
+   0
+  ]
+ },
+ "complaint_points": {
+  "columns": [
+   "complaint_id",
+   "date",
+   "latitude",
+   "longitude",
+   "neighborhood",
+   "nearest_sensor"
+  ],
+  "data": [],
+  "index": []
+ },
+ "kpis": {
+  "complaints": 3,
+  "complaints_prev": 5,
+  "no2": 14.561075232451765,
+  "no2_prev": 14.031728865876541,
+  "pm25": 23.171586014510012,
+  "pm25_prev": 30.763370796405614,
+  "sensors": 2,
+  "sensors_prev": 2
+ },
+ "map_metrics": {
+  "columns": [
+   "neighborhood",
+   "neighborhood_secondary",
+   "sensor_count",
+   "reading_days",
+   "has_sensor_coverage",
+   "total_complaints",
+   "pm25_mean_period",
+   "no2_mean_period",
+   "complaints_period",
+   "active_sensors_period",
+   "pm25_mean_estimated",
+   "no2_mean_estimated",
+   "complaints_estimated",
+   "estimated_sensor_count",
+   "estimated_nearest_km",
+   "pm25_map_value",
+   "no2_map_value",
+   "complaints_map_value",
+   "centroid_lat",
+   "centroid_lon",
+   "coverage_source",
+   "pm25_aqi_map_value"
+  ],
+  "data": [
+   [
+    "A",
+    "A2",
+    1,
+    45,
+    1,
+    1,
+    38.40490182914381,
+    2.79423022317859,
+    3.0,
+    1.0,
+    null,
+    null,
+    null,
+    0,
+    null,
+    38.40490182914381,
+    2.79423022317859,
+    3.0,
+    41.1,
+    -87.6,
+    "direct",
+    108.0
+   ],
+   [
+    "B",
+    "B2",
+    1,
+    45,
+    1,
+    1,
+    7.938270199876212,
+    26.32792024172494,
+    0.0,
+    1.0,
+    null,
+    null,
+    null,
+    0,
+    null,
+    7.938270199876212,
+    26.32792024172494,
+    0.0,
+    41.2,
+    -87.70000000000002,
+    "direct",
+    44.0
+   ],
+   [
+    "C",
+    "C2",
+    0,
+    0,
+    0,
+    1,
+    null,
+    null,
+    null,
+    null,
+    23.167382514237925,
+    14.564322190422043,
+    1.499586088118644,
+    2,
+    6.958716886149679,
+    23.167382514237925,
+    14.564322190422043,
+    1.499586088118644,
+    41.15,
+    -87.65,
+    "estimated_idw",
+    77.0
+   ]
+  ],
+  "index": [
+   0,
+   1,
+   2
+  ]
+ },
+ "prior_window": [
+  "2026-02-13",
+  "2026-02-13"
+ ],
+ "row_count": 2,
+ "sensors": {
+  "columns": [
+   "sensor_name",
+   "lat",
+   "lon",
+   "neighborhood",
+   "pm25_mean",
+   "no2_mean",
+   "total_complaints",
+   "active_days",
+   "pm25_aqi",
+   "aqi_category"
+  ],
+  "data": [
+   [
+    "S1",
+    41.1,
+    -87.6,
+    "A",
+    38.40490182914381,
+    2.79423022317859,
+    3,
+    1,
+    108.0,
+    "Unhealthy for Sensitive Groups"
+   ],
+   [
+    "S2",
+    41.2,
+    -87.7,
+    "B",
+    7.938270199876212,
+    26.32792024172494,
+    0,
+    1,
+    44.0,
+    "Good"
+   ]
+  ],
+  "index": [
+   0,
+   1
+  ]
+ }
+}

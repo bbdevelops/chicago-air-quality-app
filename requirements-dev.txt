@@ -1,7 +1,9 @@
 # Developer / CI tooling (not needed to run the app or pipeline).
 # Install with: pip install -r requirements-dev.txt
+# Browser tests also need: python -m playwright install chromium
 -r requirements.txt
 ruff>=0.6.0
 nbstripout>=0.7.0
 pre-commit>=3.7.0
 pytest>=8.0.0
+pytest-playwright>=0.10.0

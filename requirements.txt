@@ -1,8 +1,6 @@
+# Everything needed to run the pipeline and the dashboard locally.
+# The Docker image installs only requirements-app.txt (pinned).
+-r requirements-app.txt
 sodapy>=2.2.0
 requests>=2.31.0
-pandas>=2.1.4
-numpy>=1.26.0
 python-dotenv>=1.0.0
-shapely>=2.0.0
-streamlit>=1.51.0
-plotly>=5.20.0
