@@ -103,17 +103,19 @@ def render_legend(state_dict, theme, prefs, expanded):
 @callback(
     Output(ids.PANEL_BODY, "children"),
     Output(ids.PEEK, "children"),
+    Output(ids.PEEK_BUTTON, "aria-label"),
     Input(ids.APP_STATE, "data"),
     Input(ids.THEME, "data"),
     Input(ids.SELECTED_HOOD, "data"),
 )
 def render_panel(state_dict, theme, selected):
     if not state_dict or not theme:
-        return no_update, no_update
+        return no_update, no_update, no_update
     state = ViewState.from_dict(state_dict)
     tokens = _tokens(theme)
     selection = selection_for(state)
-    return panel_children(selection, tokens, selected, info().end), peek_summary(selection.kpis, tokens)
+    peek, peek_label = peek_summary(selection, tokens, state.metric, selected)
+    return panel_children(selection, tokens, selected, info().end), peek, peek_label
 
 
 @callback(
@@ -123,13 +125,18 @@ def render_panel(state_dict, theme, selected):
     prevent_initial_call=True,
 )
 def select_neighborhood(click):
+    """Select the tapped neighborhood (or a tapped sensor's neighborhood) and keep the phone sheet down.
+
+    On phones the tap's own popup stays visible and the sheet's peek bar switches to the neighborhood; tapping the
+    bar opens its full card. Raising the sheet here used to cover the popup (issue #5).
+    """
     points = (click or {}).get("points") or []
     for point in points:
         location = point.get("location")
         if not location and isinstance(point.get("customdata"), str):
             location = point["customdata"]  # a sensor: select the neighborhood it sits in
         if location:
-            return location, True
+            return location, False
     return no_update, no_update
 
 
@@ -163,15 +170,16 @@ def reset_view(_clicks, uirev):
 clientside_callback(
     "function(n, open){ return window.aq.toggleSheet(n, open); }",
     Output(ids.SHEET_OPEN, "data"),
-    Input("panel-peek-button", "n_clicks"),
+    Input(ids.PEEK_BUTTON, "n_clicks"),
     State(ids.SHEET_OPEN, "data"),
     prevent_initial_call=True,
 )
 
 clientside_callback(
-    "function(open){ return open ? 'panel is-open' : 'panel'; }",
+    "function(open, selected){ return 'panel' + (open ? ' is-open' : '') + (selected ? ' has-selection' : ''); }",
     Output(ids.PANEL, "className"),
     Input(ids.SHEET_OPEN, "data"),
+    Input(ids.SELECTED_HOOD, "data"),
 )
 
 clientside_callback(
@@ -188,8 +196,10 @@ clientside_callback(
     Input(ids.PREFS, "data"),
 )
 
+# The head button is re-created by every legend render; its mount must not count as a tap (it used to flip
+# the store, so the first real tap only flipped it back - issue #5 "hard to tap").
 clientside_callback(
-    "function(n, open){ return !open; }",
+    "function(n, open){ return n ? !open : window.dash_clientside.no_update; }",
     Output("legend-expanded", "data"),
     Input("legend-toggle", "n_clicks"),
     State("legend-expanded", "data"),

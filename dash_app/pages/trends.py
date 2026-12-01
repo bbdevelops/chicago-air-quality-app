@@ -11,18 +11,22 @@ from __future__ import annotations
 
 import dash
 import dash_mantine_components as dmc
-from dash import Input, Output, callback, dcc, html, no_update
+from dash import Input, Output, callback, ctx, html, no_update
 
 from aqcore.palettes import get_tokens
 from aqcore.registry import CALENDAR_METRICS, CHART_STYLES, POLLUTANTS
 from aqcore.state import ViewState
 from dash_app import ids
-from dash_app.components import options, segmented
+from dash_app.components import FRAME_CLASS, chart_frame, frame_reset, options, register_chart_frame, segmented
 from dash_app.data import context_for, resolved_window
-from dash_app.figures.charts import calendar_figure, empty_figure, month_options, split_title, trend_figure
-from dash_app.shell import GRAPH_CONFIG
-
-CHART_CONFIG = {**GRAPH_CONFIG, "scrollZoom": False}
+from dash_app.figures.charts import (
+    calendar_figure,
+    empty_figure,
+    finish_chart,
+    month_options,
+    split_title,
+    trend_figure,
+)
 
 
 def layout(**_query):
@@ -46,8 +50,7 @@ def layout(**_query):
                 className="page-head",
             ),
             html.Div(id="trends-caption", className="page-caption"),
-            html.H3(id="trends-title", className="chart-title"),
-            dcc.Loading(dcc.Graph(id="trends-graph", config=CHART_CONFIG, className="chart"), type="dot", delay_show=400),
+            chart_frame("trends"),
             html.Div(
                 [
                     html.Label("Calendar", className="toolbar-label"),
@@ -59,8 +62,7 @@ def layout(**_query):
                 ],
                 className="page-toolbar",
             ),
-            html.H3(id="calendar-title", className="chart-title"),
-            dcc.Loading(dcc.Graph(id="calendar-graph", config=CHART_CONFIG, className="chart"), type="dot", delay_show=400),
+            chart_frame("calendar", zoomable=False),
         ],
         className="page",
     )
@@ -79,6 +81,9 @@ dash.register_page(
 )
 
 
+register_chart_frame("trends")
+
+
 @callback(
     Output("trends-graph", "figure"),
     Output("trends-title", "children"),
@@ -86,32 +91,39 @@ dash.register_page(
     Output("calendar-graph", "figure"),
     Output("calendar-title", "children"),
     Output(ids.ctl("calendar_month"), "data"),
+    frame_reset("trends"),
     Input(ids.APP_STATE, "data"),
     Input(ids.THEME, "data"),
+    Input(ids.DEVICE, "data"),
+    Input("trends-reset", "n_clicks"),
+    prevent_initial_call="initial_duplicate",
 )
-def render_trends(state_dict, theme):
+def render_trends(state_dict, theme, device, _reset):
     if not state_dict or not theme:
-        return (no_update,) * 6
+        return (no_update,) * 7
     state = ViewState.from_dict(state_dict)
     tokens = get_tokens(theme.get("scheme"), theme.get("vision"))
+    compact = bool((device or {}).get("compact"))
     ctx_series = context_for(state)
     daily = ctx_series.city_daily
     start, end = resolved_window(state)
     trend = trend_figure(
         daily, pollutant=state.pollutant, chart_style=state.chart_style, tokens=tokens,
-        highlight=(start, end) if ctx_series.extended or start == end else None,
+        highlight=(start, end) if ctx_series.extended or start == end else None, compact=compact,
     )
+    trend, trend_title = split_title(finish_chart(trend, device))
+    if ctx.triggered_id == "trends-reset":  # re-rendering restores the original view; leave the calendar alone
+        return trend, no_update, no_update, no_update, no_update, no_update, FRAME_CLASS
     caption = _caption(ctx_series.start, ctx_series.end, start, end, ctx_series.extended, daily, state.pollutant)
     months = month_options(daily)
     month = state.calendar_month if state.calendar_month in months else (months[-1] if months else None)
     calendar = (
-        calendar_figure(daily, month=month, metric=state.calendar_metric, tokens=tokens)
+        calendar_figure(daily, month=month, metric=state.calendar_metric, tokens=tokens, compact=compact)
         if month
         else empty_figure(tokens, "No days to show for the current window.")
     )
-    trend, trend_title = split_title(trend)
-    calendar, calendar_title = split_title(calendar)
-    return trend, trend_title, caption, calendar, calendar_title, months
+    calendar, calendar_title = split_title(finish_chart(calendar, device, zoomable=False))
+    return trend, trend_title, caption, calendar, calendar_title, months, FRAME_CLASS
 
 
 def _caption(ctx_start, ctx_end, start, end, extended, daily, pollutant) -> list:

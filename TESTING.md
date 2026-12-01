@@ -40,6 +40,13 @@ The suite currently covers:
   - real Chromium at desktop, tablet and phone (touch) sizes: map above the fold,
     no horizontal scroll, every view renders, theme persistence, share links, the map
     staying mounted across views, first-visit tour
+  - phone behavior from issue #5: a map tap previews above the closed sheet, the sheet
+    scrolls by touch, legend taps never reach the map, swipes over charts scroll the page
+    (phone and tablet), Zoom / Reset zoom, the Trends legend stays inside its chart, and
+    the calendar uses the full width in portrait and switches back in landscape
+  - touch gestures go through `touch_drag()`, which sends real touch events with Chromium's
+    CDP `Input.dispatchTouchEvent`, so native scrolling and `preventDefault` behave as on a
+    phone (Playwright's `touchscreen` only taps)
 
 ## Run Tests
 

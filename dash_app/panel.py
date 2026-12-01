@@ -20,11 +20,12 @@ from dash import html
 from aqcore.colorcheck import readable_text_color
 from aqcore.kpis import KpiSummary, format_count_delta, format_delta
 from aqcore.palettes import ThemeTokens
-from aqcore.registry import COLUMN_LABELS, COVERAGE_SOURCE_LABELS, DETAIL_COLUMNS
+from aqcore.registry import COLUMN_LABELS, COVERAGE_SOURCE_LABELS, DETAIL_COLUMNS, METRICS
 from aqcore.selection import Selection
-from aqi import aqi_category
+from aqi import aqi_category, aqi_category_index
 from dash_app import ids
 from dash_app.components import icon
+from dash_app.figures.map import format_value
 
 RECENT_COMPLAINT_LAG_DAYS = 3
 
@@ -190,13 +191,34 @@ def detail_card(selection: Selection, neighborhood: str | None, tokens: ThemeTok
     )
 
 
-def peek_summary(kpis: KpiSummary, tokens: ThemeTokens) -> list[Any]:
+def peek_summary(
+    selection: Selection, tokens: ThemeTokens, metric_id: str, selected: str | None
+) -> tuple[list[Any], str]:
+    """Phone peek bar: the tapped neighborhood when one is selected, otherwise the citywide summary.
+
+    Returns (children, aria-label for the peek button).
+    """
+    rows = selection.map_metrics[selection.map_metrics["neighborhood"] == selected] if selected else None
+    if rows is not None and not rows.empty:
+        row = rows.iloc[0]
+        aqi_value = row.get("pm25_aqi_map_value")
+        label, color = aqi_category(aqi_value, tokens.aqi_colors)
+        chip = "–" if aqi_category_index(aqi_value) is None else f"{float(aqi_value):.0f}"
+        metric = METRICS[metric_id]
+        value = row.get(metric.choropleth_col)
+        sub = label if metric.scale_kind == "aqi" else f"{metric.short_label} {format_value(metric, value)}"
+        return [
+            html.Span(chip, className="peek-aqi", style={"background": color, "color": readable_text_color(color)}),
+            html.Span([html.Strong(selected), html.Span(f" · {sub}", className="peek-sub")], className="peek-text"),
+            html.Span("Details", className="peek-cta"),
+        ], f"Show details for {selected}"
+    kpis = selection.kpis
     color = kpis.aqi_color(tokens.aqi_colors)
     pm = f"PM2.5 {kpis.pm25:.1f}" if not math.isnan(kpis.pm25) else "PM2.5 n/a"
     return [
         html.Span(kpis.aqi_text, className="peek-aqi", style={"background": color, "color": readable_text_color(color)}),
         html.Span([html.Strong(kpis.aqi_label), html.Span(f" · {pm}", className="peek-sub")], className="peek-text"),
-    ]
+    ], "Show air quality summary"
 
 
 def panel_children(selection: Selection, tokens: ThemeTokens, selected: str | None, data_end: date) -> list[Any]:

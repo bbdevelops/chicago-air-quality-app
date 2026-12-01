@@ -1,5 +1,25 @@
 # Changelog — Chicago Air Quality Project
 
+## 2026-12-01 — Mobile fixes (issue #5)
+
+### Changed
+- **Tapping the map on a phone previews instead of covering.** The tap's popup stays visible and the
+  neighborhood is outlined; the bottom bar switches to that neighborhood ("… · Details"). Tapping the bar opens
+  the sheet with the neighborhood's card first. Tapping the map while the sheet is open lowers it.
+- **Charts scroll first on touch screens.** A swipe over a Trends, Rankings or Lead-Lag chart scrolls the page
+  and a tap shows values; a **Zoom** button on each chart turns drag-to-zoom on. **Reset zoom** appears on every
+  device whenever a chart is zoomed (double-click / double-tap still works too).
+- **Compact calendar in portrait.** Under 768 px wide, the calendar drops the "Week of …" row labels (every cell
+  shows its day) and puts the color scale underneath, so the grid uses the full width. Wider screens unchanged.
+- Trends legend moved above the chart; on phones the axis titles move into the legend.
+
+### Fixed
+- The phone summary sheet could not be scrolled, so its lower content was cut off.
+- The legend's toggle was a 15 px strip whose surroundings passed taps to the map (opening the sheet); the
+  whole legend is now a 44 px tap target. The first tap after a legend redraw was also ignored.
+- A zoomed Trends chart collapsed to 260 px and the calendar section slid over it (and over its legend).
+- The "Your selection" label stretched the Trends x-axis weeks past the last data day.
+
 ## 2026-11-30 — Dash + Mantine redesign (map-first, mobile, themes)
 
 The Streamlit dashboard is replaced by a Dash + dash-mantine-components app. Every feature is kept; the data

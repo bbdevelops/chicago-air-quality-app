@@ -41,6 +41,7 @@ _PRE_RENDER = """
   var root = document.documentElement;
   root.setAttribute('data-mantine-color-scheme', scheme);
   root.setAttribute('data-vision', vision);
+  root.setAttribute('data-touch', window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 'true' : 'false');
   try { localStorage.setItem('mantine-color-scheme-value', scheme); } catch (e) {}
 })();
 </script>

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import dash
 import dash_mantine_components as dmc
-from dash import Input, Output, callback, dcc, html, no_update
+from dash import Input, Output, callback, ctx, html, no_update
 
 from aqcore.analytics import compute_lag_correlations, compute_spike_concordance
 from aqcore.palettes import get_tokens
@@ -19,10 +19,9 @@ from aqcore.registry import SPIKE_PCT_RANGE
 from aqcore.state import ViewState
 from aqcore.windows import MIN_LAG_PAIRS
 from dash_app import ids
-from dash_app.components import icon
+from dash_app.components import FRAME_CLASS, chart_frame, frame_reset, icon, register_chart_frame
 from dash_app.data import context_for
-from dash_app.figures.charts import lag_figure, spike_figure, split_title
-from dash_app.shell import GRAPH_CONFIG
+from dash_app.figures.charts import finish_chart, lag_figure, spike_figure, split_title
 
 ABOUT = [
     html.P(
@@ -82,17 +81,9 @@ def layout(**_query):
                 className="page-head",
             ),
             html.Div(id="lag-caption", className="page-caption"),
-            html.H3(id="lag-title", className="chart-title"),
-            dcc.Loading(
-                dcc.Graph(id="lag-graph", config={**GRAPH_CONFIG, "scrollZoom": False}, className="chart"),
-                type="dot", delay_show=400,
-            ),
+            chart_frame("lag"),
             html.Div(id="lag-callout"),
-            html.H3(id="spike-title", className="chart-title"),
-            dcc.Loading(
-                dcc.Graph(id="spike-graph", config={**GRAPH_CONFIG, "scrollZoom": False}, className="chart"),
-                type="dot", delay_show=400,
-            ),
+            chart_frame("spike"),
         ],
         className="page",
     )
@@ -111,6 +102,10 @@ dash.register_page(
 )
 
 
+register_chart_frame("lag")
+register_chart_frame("spike")
+
+
 @callback(
     Output("lag-graph", "figure"),
     Output("lag-title", "children"),
@@ -118,12 +113,18 @@ dash.register_page(
     Output("spike-title", "children"),
     Output("lag-caption", "children"),
     Output("lag-callout", "children"),
+    frame_reset("lag"),
+    frame_reset("spike"),
     Input(ids.APP_STATE, "data"),
     Input(ids.THEME, "data"),
+    Input(ids.DEVICE, "data"),
+    Input("lag-reset", "n_clicks"),
+    Input("spike-reset", "n_clicks"),
+    prevent_initial_call="initial_duplicate",
 )
-def render_lag(state_dict, theme):
+def render_lag(state_dict, theme, device, _lag_reset, _spike_reset):
     if not state_dict or not theme:
-        return (no_update,) * 6
+        return (no_update,) * 8
     state = ViewState.from_dict(state_dict)
     tokens = get_tokens(theme.get("scheme"), theme.get("vision"))
     ctx_series = context_for(state)
@@ -141,11 +142,16 @@ def render_lag(state_dict, theme):
         best = reliable.loc[reliable["correlation"].abs().idxmax()]
         callout = dmc.Alert(strongest_lag_text(int(best["lag_days"]), float(best["correlation"]), int(best["n_pairs"])),
                             color="gray", variant="light", className="callout")
-    lag_fig, lag_title = split_title(lag_figure(lag_df, tokens=tokens))
+    lag_fig, lag_title = split_title(finish_chart(lag_figure(lag_df, tokens=tokens), device))
     spike_fig, spike_title = split_title(
-        spike_figure(spike_df, baseline, top_pct=100 - state.spike_pct, tokens=tokens)
+        finish_chart(spike_figure(spike_df, baseline, top_pct=100 - state.spike_pct, tokens=tokens), device)
     )
-    return lag_fig, lag_title, spike_fig, spike_title, caption, callout
+    # A Reset re-renders only its own chart (that restores the original view); the other keeps its zoom.
+    if ctx.triggered_id == "lag-reset":
+        return lag_fig, no_update, no_update, no_update, no_update, no_update, FRAME_CLASS, no_update
+    if ctx.triggered_id == "spike-reset":
+        return no_update, no_update, spike_fig, no_update, no_update, no_update, no_update, FRAME_CLASS
+    return lag_fig, lag_title, spike_fig, spike_title, caption, callout, FRAME_CLASS, FRAME_CLASS
 
 
 def strongest_lag_text(lag: int, r: float, pairs: int) -> str:
