@@ -1,5 +1,23 @@
 # Changelog — Chicago Air Quality Project
 
+## 2026-12-01 — Socrata API key authentication
+
+### Fixed
+- **The daily job's API key was never used.** Every run first tried the app token and its OAuth
+  "secret token" as an HTTP Basic username and password, got `403 Invalid username or password`, then
+  continued with the app token alone. The API key under Developer Settings → API Keys was never configured,
+  so the portal showed it unused since February.
+
+### Changed
+- The pipeline now authenticates the way Socrata recommends: an **API key** (`SOCRATA_API_KEY_ID` /
+  `SOCRATA_API_KEY_SECRET`) as HTTP Basic auth, **plus** the app token (`SOCRATA_APP_TOKEN`) in the
+  `X-App-Token` header. `SOCRATA_APP_SECRET` is no longer used.
+- A credential is dropped only when Socrata rejects it. The run then continues with what still works and
+  shows a warning on the GitHub run. Without an API key the job uses the app token alone, with no failing
+  request.
+- New `scripts/check_socrata_auth.py` (also the first step of the daily job): tests each credential with a
+  1-row request and prints fingerprints, never secrets, so CI and `.env` can be compared.
+
 ## 2026-12-01 — Mobile fixes (issue #5)
 
 ### Changed
