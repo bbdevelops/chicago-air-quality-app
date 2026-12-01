@@ -13,7 +13,8 @@ because daily means align naturally with daily complaint counts and keep
 the data volume manageable (~286 sensors × ~180 days ≈ 51 K rows).
 
 Respectful API usage:
-  - App token from .env
+  - App token (X-App-Token) and, when configured, an API key (HTTP Basic) from .env;
+    see scripts/_socrata.py for which is which
   - CSV cache with 24 h freshness check
   - 1 s sleep between paginated requests
   - Transient API failures (429/5xx, timeouts) retried with backoff
@@ -27,7 +28,7 @@ import time
 
 import pandas as pd
 from _common import OPENAIR_RAW, RAW_DIR, cache_is_fresh, setup_logging
-from _socrata import get_with_retry, load_socrata_config, load_token, make_client
+from _socrata import SocrataCredentials, connect, get_with_retry, load_credentials, load_socrata_config
 
 # ---------------------------------------------------------------------------
 # Config
@@ -38,8 +39,6 @@ DOMAIN = _cfg["domain"]
 BATCH_SIZE = _cfg["batch_size"]
 CACHE_MAX_AGE_HOURS = _cfg["cache_max_age_hours"]
 START_DATE = _cfg["start_date"]
-APP_TOKEN_ENV_VAR = _cfg["app_token_env_var"]
-APP_SECRET_ENV_VAR = _cfg["app_secret_env_var"]
 
 
 # Only pull the columns we need — keeps payload small
@@ -62,7 +61,12 @@ log = setup_logging(__name__)
 # ---------------------------------------------------------------------------
 
 
-def pull_openair(app_token: str | None, app_secret: str | None = None) -> pd.DataFrame:
+def _is_column_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "column" in text or "field" in text
+
+
+def pull_openair(creds: SocrataCredentials) -> pd.DataFrame:
     """Download daily sensor aggregations from the Socrata API."""
     where_clause = f"startofperiod >= '{START_DATE}'"
 
@@ -75,35 +79,18 @@ def pull_openair(app_token: str | None, app_secret: str | None = None) -> pd.Dat
             params["select"] = SELECT_COLS
         return get_with_retry(cl, DATASET_ID, **params)
 
-    # Try authenticated → token-only → unauthenticated
-    client = None
-    batch = []
-    for attempt, (tok, sec) in enumerate([
-        (app_token, app_secret),
-        (app_token, None),
-        (None, None),
-    ]):
-        if attempt > 0 and tok == app_token and sec == app_secret:
-            continue
+    def _first_page(cl):
+        log.info("  GET  offset=%d  limit=%d", 0, BATCH_SIZE)
         try:
-            client = make_client(DOMAIN, tok, sec)
-            log.info("Pulling Open Air Day Aggregations since %s (auth attempt %d) …",
-                     START_DATE, attempt + 1)
-            log.info("  GET  offset=%d  limit=%d", offset, BATCH_SIZE)
-            batch = _get(client, offset=offset)
-            break
+            return _get(cl, offset=0)
         except Exception as e:
-            err = str(e).lower()
-            if "column" in err or "field" in err:
-                log.warning("Column name issue with $select — retrying without: %s", e)
-                try:
-                    batch = _get(client, use_select=False, offset=offset)
-                    break
-                except Exception:
-                    pass
-            log.warning("Auth attempt %d failed: %s", attempt + 1, e)
-            if attempt == 2:
-                raise
+            if not _is_column_error(e):
+                raise  # auth errors go back to connect(), which decides on a fallback
+            log.warning("Column name issue with $select — retrying without: %s", e)
+            return _get(cl, use_select=False, offset=0)
+
+    log.info("Pulling Open Air Day Aggregations since %s …", START_DATE)
+    client, batch = connect(DOMAIN, creds, _first_page)
 
     if batch:
         all_rows.extend(batch)
@@ -116,7 +103,7 @@ def pull_openair(app_token: str | None, app_secret: str | None = None) -> pd.Dat
         try:
             batch = _get(client, offset=offset)
         except Exception as e:
-            if "column" in str(e).lower() or "field" in str(e).lower():
+            if _is_column_error(e):
                 log.warning("Column name issue — retrying without $select: %s", e)
                 batch = _get(client, use_select=False, offset=offset)
             else:
@@ -143,7 +130,7 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="Ignore cache and re-pull")
     args = parser.parse_args()
 
-    app_token, app_secret = load_token(APP_TOKEN_ENV_VAR, APP_SECRET_ENV_VAR)
+    creds = load_credentials(_cfg)
 
     if not args.force and cache_is_fresh(OPENAIR_RAW, CACHE_MAX_AGE_HOURS):
         log.info("Cache is fresh (%s). Use --force to re-pull.", OPENAIR_RAW)
@@ -153,7 +140,7 @@ def main() -> None:
 
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
-    df = pull_openair(app_token, app_secret)
+    df = pull_openair(creds)
 
     if df.empty:
         log.error("No rows returned — check date filter or API connectivity.")

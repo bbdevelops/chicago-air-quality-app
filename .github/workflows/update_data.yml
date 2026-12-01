@@ -29,10 +29,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      # Fingerprints of the credentials in use (compare with `python scripts/check_socrata_auth.py`
+      # locally) and a 1-row test of each; problems become run warnings, never a failure.
+      - name: Check Socrata credentials
+        env:
+          SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+          SOCRATA_API_KEY_ID: ${{ secrets.SOCRATA_API_KEY_ID }}
+          SOCRATA_API_KEY_SECRET: ${{ secrets.SOCRATA_API_KEY_SECRET }}
+        run: python scripts/check_socrata_auth.py --ci
+
       - name: Run data pipeline
         env:
           SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
-          SOCRATA_APP_SECRET: ${{ secrets.SOCRATA_APP_SECRET }}
+          SOCRATA_API_KEY_ID: ${{ secrets.SOCRATA_API_KEY_ID }}
+          SOCRATA_API_KEY_SECRET: ${{ secrets.SOCRATA_API_KEY_SECRET }}
         # get_with_retry already rides out short API blips; this retries the whole pipeline
         # for longer Socrata outages (e.g. the 503s on 2026-11-06, 11-09 and 11-23).
         run: |
