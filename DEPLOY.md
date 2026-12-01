@@ -60,10 +60,11 @@ The last Streamlit-only commit is tagged `streamlit-final`.
 
 `.github/workflows/update_data.yml` runs daily, pulls the latest Socrata data and commits `data/clean/`. Each commit triggers a redeploy, which restarts the app with the new data; the header's "Data through …" shows the newest date.
 - **Manual trigger:** the "Actions" tab in GitHub.
-- **Secrets:** `SOCRATA_APP_TOKEN` and `SOCRATA_APP_SECRET` as repository secrets.
+- **Secrets:** `SOCRATA_APP_TOKEN`, `SOCRATA_API_KEY_ID` and `SOCRATA_API_KEY_SECRET` as repository secrets.
+- **Credential check:** the job's first step, "Check Socrata credentials", prints a fingerprint of each credential and tests it with a 1-row request. Compare the fingerprints with `python scripts/check_socrata_auth.py` run locally. A rejected credential shows as a warning on the run; the pipeline then continues with what still works.
 
 ## 7. Secrets
-- **Local:** `SOCRATA_APP_TOKEN` and `SOCRATA_APP_SECRET` in `.env` (optional: `EPA_API_EMAIL`, `EPA_API_KEY`).
+- **Local:** `SOCRATA_APP_TOKEN`, `SOCRATA_API_KEY_ID` and `SOCRATA_API_KEY_SECRET` in `.env` (optional: `EPA_API_EMAIL`, `EPA_API_KEY`). See `.env.example` for which is which; `SOCRATA_APP_SECRET` is no longer used.
 - **GitHub Actions:** the same keys as repository secrets (Settings → Secrets and variables → Actions).
 - The web app itself needs no secrets.
 

@@ -118,11 +118,14 @@ copy .env.example .env
 Then edit `.env`:
 
 ```dotenv
-SOCRATA_APP_TOKEN=your_token_here
-SOCRATA_APP_SECRET=your_secret_here
+SOCRATA_APP_TOKEN=your_app_token          # Developer Settings -> App Tokens (the App Token only)
+SOCRATA_API_KEY_ID=your_api_key_id        # Developer Settings -> API Keys (optional)
+SOCRATA_API_KEY_SECRET=your_api_key_secret
 ```
 
-Register a free token at: https://data.cityofchicago.org/profile/edit/developer
+Both are free at https://data.cityofchicago.org/profile/edit/developer. The app token goes in the
+`X-App-Token` header; the API key is sent as HTTP Basic auth, which Socrata recommends for scripts.
+Check them with `python scripts/check_socrata_auth.py` (read-only; prints fingerprints, never secrets).
 
 ### 3. Run the pipeline
 

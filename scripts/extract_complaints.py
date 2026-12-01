@@ -9,7 +9,8 @@ Socrata ID: fypr-ksnz
 Endpoint:   data.cityofchicago.org/resource/fypr-ksnz.json
 
 Respectful API usage:
-  - Loads app token from .env (10 000 req/hr vs. 1 000 without)
+  - App token (X-App-Token) and, when configured, an API key (HTTP Basic) from .env;
+    see scripts/_socrata.py for which is which
   - Caches results to CSV; skips re-pull if cache < 24 h old
   - 1-second sleep between paginated requests
   - Uses $where date filter to minimize payload
@@ -21,7 +22,7 @@ import time
 
 import pandas as pd
 from _common import COMPLAINTS_RAW, RAW_DIR, cache_is_fresh, setup_logging
-from _socrata import get_with_retry, load_socrata_config, load_token, make_client
+from _socrata import SocrataCredentials, connect, get_with_retry, load_credentials, load_socrata_config
 
 # ---------------------------------------------------------------------------
 # Config
@@ -32,8 +33,6 @@ DOMAIN = _cfg["domain"]
 BATCH_SIZE = _cfg["batch_size"]
 CACHE_MAX_AGE_HOURS = _cfg["cache_max_age_hours"]
 START_DATE = _cfg["start_date"]
-APP_TOKEN_ENV_VAR = _cfg["app_token_env_var"]
-APP_SECRET_ENV_VAR = _cfg["app_secret_env_var"]
 
 log = setup_logging(__name__)
 
@@ -43,7 +42,7 @@ log = setup_logging(__name__)
 # ---------------------------------------------------------------------------
 
 
-def pull_complaints(app_token: str | None, app_secret: str | None = None) -> pd.DataFrame:
+def pull_complaints(creds: SocrataCredentials) -> pd.DataFrame:
     """Download air-pollution complaints from the Socrata API."""
     where_clause = (
         f"complaint_type = 'Air Pollution Work Order' "
@@ -53,33 +52,19 @@ def pull_complaints(app_token: str | None, app_secret: str | None = None) -> pd.
     all_rows: list[dict] = []
     offset = 0
 
-    # Try authenticated first, then token-only, then unauthenticated
-    client = None
-    for attempt, (tok, sec) in enumerate([
-        (app_token, app_secret),   # full auth
-        (app_token, None),         # token-only (no basic auth)
-        (None, None),              # unauthenticated
-    ]):
-        if attempt > 0 and tok == app_token and sec == app_secret:
-            continue  # skip duplicate combos
-        try:
-            client = make_client(DOMAIN, tok, sec)
-            log.info("Pulling CDPH complaints since %s (auth attempt %d) …",
-                     START_DATE, attempt + 1)
-            log.info("  GET  offset=%d  limit=%d", offset, BATCH_SIZE)
-            batch = get_with_retry(
-                client,
-                DATASET_ID,
-                where=where_clause,
-                limit=BATCH_SIZE,
-                offset=offset,
-                order="complaint_date ASC",
-            )
-            break  # success
-        except Exception as e:
-            log.warning("Auth attempt %d failed: %s", attempt + 1, e)
-            if attempt == 2:  # last attempt
-                raise
+    def _get(cl, offset):
+        log.info("  GET  offset=%d  limit=%d", offset, BATCH_SIZE)
+        return get_with_retry(
+            cl,
+            DATASET_ID,
+            where=where_clause,
+            limit=BATCH_SIZE,
+            offset=offset,
+            order="complaint_date ASC",
+        )
+
+    log.info("Pulling CDPH complaints since %s …", START_DATE)
+    client, batch = connect(DOMAIN, creds, lambda cl: _get(cl, 0))
 
     if batch:
         all_rows.extend(batch)
@@ -88,15 +73,7 @@ def pull_complaints(app_token: str | None, app_secret: str | None = None) -> pd.
     # Continue paginating
     while len(batch) == BATCH_SIZE:
         time.sleep(1)  # Respectful pacing
-        log.info("  GET  offset=%d  limit=%d", offset, BATCH_SIZE)
-        batch = get_with_retry(
-            client,
-            DATASET_ID,
-            where=where_clause,
-            limit=BATCH_SIZE,
-            offset=offset,
-            order="complaint_date ASC",
-        )
+        batch = _get(client, offset)
         if not batch:
             break
         all_rows.extend(batch)
@@ -117,7 +94,7 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="Ignore cache and re-pull")
     args = parser.parse_args()
 
-    app_token, app_secret = load_token(APP_TOKEN_ENV_VAR, APP_SECRET_ENV_VAR)
+    creds = load_credentials(_cfg)
 
     # Check cache freshness
     if not args.force and cache_is_fresh(COMPLAINTS_RAW, CACHE_MAX_AGE_HOURS):
@@ -128,7 +105,7 @@ def main() -> None:
 
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
-    df = pull_complaints(app_token, app_secret)
+    df = pull_complaints(creds)
 
     if df.empty:
         log.error("No rows returned — check date filter or API connectivity.")
