@@ -107,6 +107,7 @@ aqi.py  <-  aqcore/*                         (pandas/numpy; no Dash)
 | What is being viewed | `app-state` (`ViewState`) | the **URL** (via `history.replaceState`) | dates, neighborhoods, metric, mode, layers, pollutant, spike %, IDW |
 | How the viewer likes it | `prefs` | **localStorage** | dark/light/auto, colorblind mode, legend layout, map height, tour seen |
 | Transient UI | small stores | memory | selected neighborhood, sheet open, map viewport, tour step |
+| The device | `device` | memory (from media queries) | `touch` (charts scroll instead of zooming), `compact` (phone-width chart layouts); updates on rotation |
 
 Every control that edits `app-state` has the id `{"type": "ctl", "field": ...}`, and every preference control has `{"type": "pref", "field": ...}`. One **hub callback** per store merges edits and pushes values back into whichever controls are mounted. Buttons such as "Filter to this neighborhood" or "Reset filters" write a small patch to `state-patch`, which the hub merges. That keeps exactly one writer per store.
 
@@ -142,6 +143,8 @@ A shared link (`?theme=light&vision=cvd`) overrides the viewer's saved theme onl
 - **Cached selections are small.** `compute_selection` returns aggregated frames only, never the filtered raw rows, so 32 cached selections cost little memory on a 512 MB instance.
 - **Bound controls are created without a value.** A just-mounted control reports `None`, and the hub answers with the current state. Real edits are never `None`.
 - **Popover and drawer contents stay mounted** (`keepMounted=True`). DMC discards prop updates sent to unmounted dropdown content, so without it a control would show stale values when opened.
+- **Charts scroll first on touch screens.** plotly.js cancels the browser's touch scrolling whenever a drag mode is active, so `finish_chart` sets `dragmode=False` for touch devices (taps still show values). Each chart sits in a `chart_frame` whose Zoom button turns drag-to-zoom on in the browser, and whose Reset button re-renders the chart: a fresh figure is the original view. The server also resets the frame's class on every render, because `dcc.Graph` rewrites its own `figure` prop on every zoom and the browser cannot tell the two apart.
+- **Phone taps on the map preview, they don't cover.** A tap selects the neighborhood and keeps the sheet down so Plotly's popup stays visible; the sheet's peek bar shows the neighborhood, and opening it puts that card first (CSS `order`).
 - **No icon package or web fonts from third parties.** Icons are local SVGs drawn with CSS masks, so they follow the text color. The Terminal font (Source Code Pro, OFL) ships in `assets/fonts/`.
 
 ## Testing

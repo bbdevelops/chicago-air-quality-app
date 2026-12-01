@@ -28,6 +28,17 @@ The Layers chips are generated from the registry.
    - a `layout()` function;
    - `dash.register_page(__name__, layout=layout, path="/my-view", name=..., nav_label=..., icon=..., order=...)`. Always pass an explicit `path=`.
    - callbacks with `Input(ids.APP_STATE, "data")` and `Input(ids.THEME, "data")`.
+   - charts go in `chart_frame("my-chart")` from [components](../dash_app/components/__init__.py) (title row plus
+     Zoom / Reset zoom buttons). For a zoomable chart, also:
+     - call `register_chart_frame("my-chart")` once at import time;
+     - give the render callback `Input(ids.DEVICE, "data")`, `Input("my-chart-reset", "n_clicks")`,
+       `frame_reset("my-chart")` as an output (return `FRAME_CLASS`) and
+       `prevent_initial_call="initial_duplicate"`;
+     - pass the figure through `finish_chart(fig, device)`, which sets the touch-friendly drag mode.
+
+     Give the figure an explicit `height` and let its axes autorange: Reset and double-click restore the original
+     view, and a chart without a height collapses after a zoom. Fix an axis on purpose with `fixedrange=True`.
+     Copy [rankings.py](../dash_app/pages/rankings.py).
 2. Import the module in [dash_app/app.py](../dash_app/app.py) next to the other pages.
 3. Add an icon SVG to `dash_app/assets/icons/` and an `.aq-icon-<name>` line in `assets/app.css` if you need a new one.
 
