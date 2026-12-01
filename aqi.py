@@ -4,9 +4,9 @@ aqi.py — Single source of truth for AQI constants, breakpoints, and helpers.
 Purpose: EPA AQI maths, categories/colors, key PM2.5 thresholds and the haversine distance helper.
 Inputs:  plain numbers or pandas Series (concentrations in ug/m3 for PM2.5, ppb for NO2).
 Outputs: AQI values, (label, color) categories, health messages, Plotly/CSS colorscales.
-Used by: scripts/ (pipeline) and streamlit_app/ (dashboard); keep it free of Streamlit imports.
+Used by: scripts/ (pipeline), aqcore/ and dash_app/ (dashboard); keep it free of web-framework imports.
 
-Importable by both the pipeline (scripts/) and the dashboard (streamlit_app/).
+Importable by both the pipeline (scripts/) and the dashboard (aqcore/, dash_app/).
 
 All PM2.5 breakpoints are the **2024-revised** 24-hour values (effective
 2024-05-06).  The EPA annual standard was lowered from 12 to 9 µg/m³ in the
@@ -52,6 +52,14 @@ AQI_CATEGORIES: list[tuple[int, int, str, str, str]] = [
 ]
 
 _AQI_UNAVAILABLE = ("Unavailable", "#666666", "No reading available for this selection.")
+
+# Colorblind-safe alternative to the EPA hues, one color per AQI_CATEGORIES row (same order).
+# Okabe-Ito-derived and kept in EPA's semantic order (calm -> yellow -> orange -> red-orange -> purples).
+# Under simulated protan/deutan/tritan vision every pair of categories stays >= 10 CIEDE2000 apart
+# (EPA's own colors drop to ~5); enforced by tests/test_palettes.py.
+AQI_CVD_COLORS: tuple[str, ...] = ("#4ea5e0", "#f0e442", "#e69f00", "#c8401e", "#cc79a7", "#6a1b7a")
+AQI_EPA_COLORS: tuple[str, ...] = tuple(row[3] for row in AQI_CATEGORIES)
+AQI_LABELS: tuple[str, ...] = tuple(row[2] for row in AQI_CATEGORIES)
 
 # ── Key thresholds ─────────────────────────────────────────────────────────
 PM25_SPIKE_THRESHOLD = 35.0        # µg/m³  — 24-hour standard
@@ -103,19 +111,30 @@ def no2_to_aqi(concentration_ppb: float) -> float:
     return _conc_to_aqi(concentration_ppb, NO2_AQI_BREAKPOINTS, trunc_decimals=0)
 
 
-def aqi_category(aqi: float) -> tuple[str, str]:
-    """Return the (label, hex_color) for an AQI value; ('Unavailable', grey) for NaN."""
+def aqi_category_index(aqi: float) -> int | None:
+    """Index into AQI_CATEGORIES for an AQI value, or None when unavailable (NaN/negative/non-numeric)."""
     try:
         value = float(aqi)
     except (TypeError, ValueError):
-        return _AQI_UNAVAILABLE[0], _AQI_UNAVAILABLE[1]
+        return None
     if math.isnan(value) or value < 0:
-        return _AQI_UNAVAILABLE[0], _AQI_UNAVAILABLE[1]
-    for _i_lo, i_hi, label, color, _ in AQI_CATEGORIES:
+        return None
+    for idx, (_i_lo, i_hi, _label, _color, _msg) in enumerate(AQI_CATEGORIES):
         if value <= i_hi:
-            return label, color
-    last = AQI_CATEGORIES[-1]
-    return last[2], last[3]
+            return idx
+    return len(AQI_CATEGORIES) - 1
+
+
+def aqi_category(aqi: float, colors: tuple[str, ...] | list[str] | None = None) -> tuple[str, str]:
+    """Return the (label, hex_color) for an AQI value; ('Unavailable', grey) for NaN.
+
+    ``colors`` swaps the palette (e.g. AQI_CVD_COLORS); it must have one entry per category.
+    """
+    idx = aqi_category_index(aqi)
+    if idx is None:
+        return _AQI_UNAVAILABLE[0], _AQI_UNAVAILABLE[1]
+    palette = colors if colors is not None else AQI_EPA_COLORS
+    return AQI_CATEGORIES[idx][2], palette[idx]
 
 
 def aqi_health_message(aqi: float) -> str:
@@ -151,20 +170,24 @@ def add_aqi_columns(df: pd.DataFrame, pm25_col: str = "pm25_mean") -> pd.DataFra
 
 
 # ── Theme helpers (derived from AQI_CATEGORIES) ───────────────────────────
-def build_aqi_colorscale(max_aqi: int = 500) -> list[list[float | str]]:
-    """Build a Plotly-compatible stepped colorscale from AQI_CATEGORIES."""
+def build_aqi_colorscale(
+    max_aqi: int = 500, colors: tuple[str, ...] | list[str] | None = None
+) -> list[list[float | str]]:
+    """Build a Plotly-compatible stepped colorscale from AQI_CATEGORIES (``colors`` swaps the palette)."""
+    palette = colors if colors is not None else AQI_EPA_COLORS
     stops: list[tuple[int, str]] = []
-    for lo, hi, _label, color, _msg in AQI_CATEGORIES:
+    for (lo, hi, _label, _color, _msg), color in zip(AQI_CATEGORIES, palette, strict=True):
         stops.append((lo, color))
         stops.append((hi, color))
     return [[v / max_aqi, c] for v, c in stops]
 
 
-def build_aqi_css_gradient() -> str:
-    """Build a CSS linear-gradient string from AQI_CATEGORIES."""
+def build_aqi_css_gradient(colors: tuple[str, ...] | list[str] | None = None) -> str:
+    """Build a CSS linear-gradient string from AQI_CATEGORIES (``colors`` swaps the palette)."""
     max_aqi = 500
+    palette = colors if colors is not None else AQI_EPA_COLORS
     parts: list[str] = []
-    for lo, hi, _label, color, _msg in AQI_CATEGORIES:
+    for (lo, hi, _label, _color, _msg), color in zip(AQI_CATEGORIES, palette, strict=True):
         pct_lo = lo / max_aqi * 100
         pct_hi = hi / max_aqi * 100
         parts.append(f"{color} {pct_lo:.0f}%")

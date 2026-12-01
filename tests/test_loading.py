@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from streamlit_app.loading import PipelineData, load_pipeline_data, round_geojson_coordinates
+from aqcore.loading import PipelineData, load_pipeline_data, round_geojson_coordinates
 
 PRECISE = [[-87.60670812560372, 41.816813771373916], [-87.60170812560372, 41.826813771373916]]
 

@@ -25,3 +25,43 @@ jobs:
 
       - name: Run tests
         run: pytest
+
+  browser-tests:
+    # Real Chromium at desktop, tablet and phone (touch) sizes against the committed data/clean files.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run browser tests
+        run: pytest -m e2e
+
+  docker-image:
+    # Build the production image and check that it starts and answers the health check.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t chicago-air-quality .
+
+      - name: Start container and check /healthz
+        run: |
+          docker run -d --name app -p 8050:8050 chicago-air-quality
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8050/healthz; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8050/healthz
+          curl -fsS -o /dev/null -w "layout %{http_code} %{size_download} bytes\n" http://127.0.0.1:8050/_dash-layout
+          docker logs app

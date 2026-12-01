@@ -18,16 +18,28 @@ The suite currently covers:
   - `weighted_reaggregate_daily`
 - `scripts/clean_epa.py`
   - `clean_epa_frame` (collapses raw AQS daily rows to one PM2.5/NO2 row per site/day)
-- `streamlit_app/` data layer (imported through `dashboard_data.py`)
+- `aqcore/` (dashboard data layer)
   - filtering, city/day aggregation, neighborhood-preserving joins,
-    lag correlations, and spike-window summaries (vectorized; percentile or
-    absolute threshold)
-  - IDW neighborhood estimates, checked against an independent inverse-distance formula
+    lag correlations (with day-pair counts) and spike-window summaries
+  - IDW estimates against an independent formula, and the vectorized IDW against the
+    original loop on randomized data (`tests/test_estimation_vectorized.py`)
+  - `compute_selection` against golden snapshots recorded from the original app logic
+    (`tests/test_selection.py`, `tests/golden/`)
+  - date rules (latest complete day, presets, prior and context windows) and the
+    URL codec for shareable links (`tests/test_state_and_windows.py`)
+  - display geometry simplification (`tests/test_geo.py`)
+  - theme tokens: the default look is unchanged, text contrast meets WCAG AA, and the
+    colorblind-safe AQI palette stays distinguishable under simulated color-vision
+    deficiencies (`tests/test_palettes.py`)
   - EPA AQI helpers: `pm25_to_aqi`, `no2_to_aqi`, `aqi_category`,
     `aqi_health_message`, `add_aqi_columns`
-- `streamlit_app/app.py` (`tests/test_app_smoke.py`)
-  - runs the real app headlessly on synthetic data across themes, map metrics and
-    map modes, and checks its imports resolve when only the app folder is on `sys.path`
+- `dash_app/` (`tests/test_dash_app.py`)
+  - state and preference hubs, control bindings, map/chart builders, legend, panel,
+    routes, and callbacks called directly with their inputs
+- Browser (`tests/e2e/test_browser.py`, `pytest -m e2e`)
+  - real Chromium at desktop, tablet and phone (touch) sizes: map above the fold,
+    no horizontal scroll, every view renders, theme persistence, share links, the map
+    staying mounted across views, first-visit tour
 
 ## Run Tests
 
@@ -41,6 +53,13 @@ Run all tests:
 
 ```bash
 pytest
+```
+
+Browser tests (starts the app on a free port against `data/clean/`):
+
+```bash
+python -m playwright install chromium   # once
+pytest -m e2e
 ```
 
 Run one file:
@@ -87,7 +106,7 @@ Use the checks below periodically to ensure tests fail when logic is wrong
 - Revert after confirming failure.
 
 3. Mutation check: drop neighborhood-preserving merge
-- In `streamlit_app/dashboard_data.py`, temporarily change
+- In `aqcore/metrics.py`, temporarily change
   `build_neighborhood_metrics` to return only grouped rows from merged data
   (skip merge with authority list).
 - Expected: `test_build_neighborhood_metrics_preserves_neighborhoods_without_data` fails.
@@ -99,8 +118,8 @@ Use the checks below periodically to ensure tests fail when logic is wrong
   - `data/clean/merged_complaints_air.csv`
   - `data/clean/neighborhood_summary.csv`
   - `data/clean/chicago_neighborhoods.geojson`
-- Start app: `streamlit run streamlit_app/app.py`
-- In Coverage QA tab, confirm neighborhoods without sensors appear as separate named rows.
+- Start app: `python -m dash_app`
+- In the Coverage view, confirm neighborhoods without sensors appear as separate named rows.
 
 ## Interpreting Failures
 
@@ -119,6 +138,8 @@ CI is configured in `.github/workflows/ci.yml` and runs on pushes and pull reque
 ```bash
 ruff check .
 pytest
+pytest -m e2e                     # separate job (Chromium via Playwright)
+docker build . && GET /healthz    # separate job: the production image starts and answers
 ```
 
 Optional stricter local gate (also exercises the pipeline end-to-end):

@@ -1,0 +1,10 @@
+# Runtime dependencies of the web app only (installed in the Docker image). Pinned for reproducible deploys;
+# bump deliberately and re-run `pytest` and `pytest -m e2e`.
+dash==4.5.2
+dash-mantine-components==2.8.1
+dash-ag-grid==35.3.0
+plotly==6.6.0
+pandas==2.3.3
+numpy==2.4.3
+shapely==2.1.2
+gunicorn==27.0.1

@@ -1,0 +1,23 @@
+# Keep the image small and free of secrets: only the app, its data and the build script are needed.
+.git
+.github
+.venv
+venv
+.env
+.env.*
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.vscode
+db/
+data/raw/
+data/clean/openair_daily_cleaned.csv
+Data Sets/
+notebooks/
+logs/
+docs/
+tests/
+dash_app/_build/
+*.twb
+*.ipynb

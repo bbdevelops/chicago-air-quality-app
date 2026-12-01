@@ -28,7 +28,8 @@ chicago-air-quality-app/
 ├── config.ini                      # API endpoints, thresholds, date range
 ├── .env                            # Local API tokens (ignored by git)
 ├── .env.example                    # Safe template for token variables
-├── requirements.txt                # App + pipeline dependencies
+├── requirements.txt                # Pipeline + app dependencies (local development)
+├── requirements-app.txt            # Pinned web-app dependencies (Docker image)
 ├── pyproject.toml                  # Project + testing configuration
 ├── aqi.py                          # AQI calculation functions
 │
@@ -66,19 +67,22 @@ chicago-air-quality-app/
 │
 ├── tests/                          # Pytest suite
 │
-└── streamlit_app/                  # Streamlit dashboard app
-    ├── app.py                      # Entrypoint: load -> sidebar -> filter -> render
-    ├── sidebar.py                  # Filter widgets -> SidebarState
-    ├── banner.py                   # AQI banner + KPI cards
-    ├── constants.py                # Labels, map metrics, map defaults
-    ├── map_layers.py               # Map overlays (boundaries, sensors, complaints)
-    ├── views/                      # One module per tab
-    ├── loading.py                  # Read + validate data/clean files
-    ├── metrics.py                  # Filtering and aggregation
-    ├── estimation.py               # IDW estimates for uncovered neighborhoods
-    ├── analytics.py                # Lead-lag and spike analysis
-    ├── dashboard_data.py           # Re-exports the data layer above
-    └── theme.py                    # Accessible UI theme definition
+├── aqcore/                         # Dashboard data layer (pure pandas; no web framework)
+│   ├── loading.py · metrics.py · estimation.py · analytics.py
+│   ├── selection.py                # One selection end to end (cached by the app)
+│   ├── windows.py · kpis.py · markers.py · geo.py
+│   ├── palettes.py · colorcheck.py # Themes (dark/light × standard/colorblind) + accessibility checks
+│   ├── registry.py                 # Metrics, layers, labels: add new ones here
+│   └── state.py                    # View state + shareable-URL encoding
+│
+└── dash_app/                       # Dash + Mantine web app
+    ├── app.py · wsgi.py            # App, routes (/healthz, /geo), gunicorn entry
+    ├── shell.py                    # Header, map, summary panel, mobile nav, settings
+    ├── state.py · bindings.py      # How state flows (URL, preferences, theme)
+    ├── data.py                     # Load once, cached selections
+    ├── pages/                      # map · trends · rankings · lag · coverage
+    ├── figures/ · legend.py · panel.py · theming.py
+    └── assets/                     # CSS, browser-side JS, icons, font
 ```
 
 ---
@@ -140,74 +144,49 @@ python run_pipeline.py --with-epa
 
 - Open `notebooks/eda.ipynb` for exploratory analysis
 - Open `notebooks/complaint_air_correlation.ipynb` for guided correlation analysis
-- Launch Streamlit app: `python -m python -m streamlit run streamlit_app/app.py`
+- Launch the dashboard: `python -m dash_app` (then open http://127.0.0.1:8050)
 - Query `db/chicago_air_quality.db` with any SQL client
 
 ---
 
-## Streamlit Dashboard (Self-Hosted)
+## Dashboard
 
-The repository now includes a Streamlit dashboard that mirrors the Tableau workflow
-using the same pipeline outputs in `data/clean/`:
+A map-first Dash + Mantine app over the pipeline outputs in `data/clean/`. It works on phones and desktops, in dark, light or auto mode, with an optional colorblind-safe palette.
 
-- `streamlit_app/app.py` — UI and visualizations
-- `streamlit_app/loading.py`, `metrics.py`, `estimation.py`, `analytics.py` — reusable analytics functions (also importable via `streamlit_app/dashboard_data.py`)
-
-**Understanding the code:** start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (module map and data flow), then [docs/LIFE_OF_A_RERUN.md](docs/LIFE_OF_A_RERUN.md) (how one widget change runs through the code). Extending it? See [docs/HOW_TO.md](docs/HOW_TO.md). For a runnable walkthrough with real data, open `notebooks/architecture_tour.ipynb`.
+**Understanding the code:** start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (module map, state model), then [docs/LIFE_OF_AN_INTERACTION.md](docs/LIFE_OF_AN_INTERACTION.md) (one click traced through the code). Extending it? See [docs/HOW_TO.md](docs/HOW_TO.md). For a runnable walkthrough of the data layer, open `notebooks/architecture_tour.ipynb`.
 
 ### Features
 
-- **EPA Air Quality Index (AQI)** using the official 2024-revised PM2.5 breakpoints — an AQI hero banner with health guidance, an AQI map metric, and AQI health-color bands
-- **Theme toggle**: dark "Terminal" look or a light, high-contrast **Accessible** palette (EPA health colors), switchable from the sidebar
-- Dual map modes: **Neighborhood choropleth** (default) and **Continuous heatmap**
-- Neighborhood polygon overlay from `chicago_neighborhoods.geojson`
-- Sensor marker overlay (PM2.5 and complaint totals)
-- IDW placeholder estimates for neighborhoods with no direct sensor-period values, with adjustable k / distance-power / max-distance controls
-- Dual-axis daily trend chart (PM2.5 vs complaints)
-- Lead-lag correlation chart and spike-window concordance view
-- Coverage QA tab with `coverage_source` diagnostics (`direct`, `estimated_idw`, `unavailable`)
+- **Map first**: a full-screen neighborhood map. Choose the metric (AQI, PM2.5, NO2, complaints, sensor coverage), switch between neighborhood fill and a continuous sensor heatmap, and toggle sensor and complaint layers. Tap a neighborhood for every number behind it.
+- **EPA Air Quality Index (2024 breakpoints)**: the headline AQI defaults to the **latest complete day** of sensor data (a true 24-hour AQI), with health guidance and comparisons against the previous period.
+- **Filters**: date presets (Latest day, 7D, 30D, 90D, All) or any custom range, plus a searchable neighborhood filter.
+- **Analysis views**: Trends (pollution vs complaints, calendar heatmap), Rankings, Lead-Lag & spikes, and Coverage (how every value was obtained: direct reading, IDW estimate or unavailable; sortable tables with CSV export).
+- **Themes**: Dark (the default "Terminal" look), Light or Auto, each in Standard or **Colorblind-safe** colors.
+- **Settings**: legend position and size, map height, and the neighborhood-estimation (IDW) controls, all remembered per browser.
+- **Share**: the URL always reflects what you see; the share button copies a link with exact dates and theme, useful for demos.
+- **First-visit tour**: a 30-second guided tour, available again from the header or Settings.
 
-### Map Modes and Coverage Logic
+### Map modes and coverage logic
 
-- **Neighborhood choropleth**
-	- Colors polygons using direct period metrics where available.
-	- For neighborhoods without direct period coverage, the app computes placeholder values
-		from nearby sensors using **inverse-distance weighting (IDW)**.
-	- Hover fields and Coverage QA explicitly indicate whether a value is direct or estimated.
-
-- **Continuous heatmap**
-	- Renders a sensor-driven density surface for the selected metric.
-	- Neighborhood boundaries are overlaid for orientation, but color is not constrained by polygon fill.
-
-- **QA transparency**
-	- The Coverage QA tab includes estimation metadata such as nearby sensor count and nearest sensor distance.
+- **Neighborhoods**: polygons show direct sensor averages where available. Neighborhoods without a sensor get **inverse-distance-weighted (IDW)** estimates from nearby sensors, flagged in the detail card, the legend and the Coverage view. Neighborhoods with no sensor in range are shown grey.
+- **Heatmap**: a sensor-driven density surface with neighborhood outlines for orientation.
 
 ### Run locally
 
 ```bash
 pip install -r requirements.txt
 python run_pipeline.py --skip-api
-python -m streamlit run streamlit_app/app.py
+python -m dash_app
 ```
 
-If you see `ModuleNotFoundError: No module named 'streamlit_app'`, pull the
-latest code and re-run the command above from the project root.
+### Deploy
 
-### Deploy to your own site/server
-
-Option A: Docker
+See [DEPLOY.md](DEPLOY.md) for Docker, Render settings (Docker runtime, `/healthz`), keeping the free tier awake for demos, and how to roll back.
 
 ```bash
 docker build -t chicago-air-quality .
-docker run --rm -p 8501:8501 chicago-air-quality
+docker run --rm -p 8050:8050 chicago-air-quality
 ```
-
-Then reverse-proxy `:8501` behind your domain (Nginx/Caddy/Traefik).
-
-Option B: Native process manager (systemd/PM2/supervisor)
-
-- Run `python -m streamlit run streamlit_app/app.py --server.address=0.0.0.0 --server.port=8501`
-- Put a reverse proxy in front of it for HTTPS and domain routing.
 
 ---
 
@@ -218,7 +197,8 @@ Unit tests are under `tests/` and target core pipeline and analytics logic. See 
 Run tests:
 
 ```bash
-pytest
+pytest              # unit + Dash tests (fast)
+pytest -m e2e       # browser tests (first: python -m playwright install chromium)
 ```
 
 ---

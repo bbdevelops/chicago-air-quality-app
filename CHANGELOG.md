@@ -1,5 +1,47 @@
 # Changelog — Chicago Air Quality Project
 
+## 2026-11-30 — Dash + Mantine redesign (map-first, mobile, themes)
+
+The Streamlit dashboard is replaced by a Dash + dash-mantine-components app. Every feature is kept; the data
+layer moved to a framework-neutral `aqcore/` package. The last Streamlit version is tagged `streamlit-final`.
+
+### Added
+- **Map-first layout**: full-screen map with floating metric/mode/layer controls; the AQI card, KPI cards and a
+  neighborhood **detail card** (tap or click a neighborhood) live in a side panel on desktop and a bottom sheet
+  with a summary bar on phones. Phones get a bottom navigation bar and a filters sheet.
+- **Navigation by scope**: global filters (dates with presets: Latest day, 7D, 30D, 90D, All, Custom;
+  neighborhoods) in the header; each view (Trends, Rankings, Lead-Lag, Coverage) has its own toolbar.
+- **Themes as two independent choices**: Dark / Light / Auto × Standard / **Colorblind-safe**. Colorblind mode
+  swaps every data scale, including a new CVD-safe AQI palette (`AQI_CVD_COLORS`, tested with simulated
+  protan/deutan/tritan vision), and the AQI legend always names categories. One-tap theme toggle in the header.
+- **Settings drawer** (remembered per browser): appearance, color vision, map height, legend position/size/fine
+  tuning, neighborhood-estimation (IDW) settings, tour, reset.
+- **Shareable links**: the URL always reflects the view; the Share button copies a link with explicit dates,
+  theme and (optionally) map position.
+- **First-visit welcome + guided tour** (reopen from the header or Settings).
+- Lead-Lag shows the number of day-pairs behind each lag and fades unreliable lags (< 30 pairs); plain-language
+  strength wording in the callout. Coverage tables are sortable/filterable with CSV export.
+- `/healthz` endpoint (Render health check + keep-warm pinger); browser tests (`pytest -m e2e`) at desktop,
+  tablet and phone sizes; CI jobs for browser tests and the Docker image.
+
+### Changed
+- **Default window = latest complete data day** (a true 24-hour AQI) instead of the whole year. Trends and
+  Lead-Lag show at least 90 days of context with the selection highlighted.
+- **Performance**: data loaded once per process with slim dtypes (34.8 MB → 6.3 MB); vectorized IDW; LRU-cached
+  selections (15–30 ms per new selection); only visible views compute; map geometry simplified with
+  `coverage_simplify` (55.5k → 6.9k vertices) and served once from a cache-forever URL instead of ~1.3 MB per
+  update; one boundary trace instead of ~98.
+- Docker image installs only pinned app dependencies, ships a `.dockerignore`, pre-builds map geometry and runs
+  gunicorn; the broken `curl` health check is replaced.
+- KPI deltas say "vs prior day" / "vs prior N days"; arrows follow the direction of change.
+
+### Fixed
+- AQI card text on the red "Unhealthy" color now meets WCAG AA contrast.
+- Sensor markers stay visible on any fill color (dark halo).
+
+### Removed
+- `streamlit_app/`, `.streamlit/` and the Streamlit smoke test (revert with tag `streamlit-final`).
+
 ## 2026-08-20 — EPA AQI, Accessible Theme Toggle & Repo Hygiene
 
 ### Added
