@@ -15,6 +15,25 @@
 
   var listening = false;
 
+  /* Device signal for the server's figure builders: a touch screen (charts scroll instead of zooming) and a
+     phone-width viewport (compact chart layouts). Matches the CSS phone breakpoint (47.99em). */
+  var TOUCH_QUERY = "(hover: none) and (pointer: coarse)";
+  var COMPACT_QUERY = "(max-width: 47.99em)";
+  var deviceListening = false;
+  var lastDevice = null;
+
+  function readDevice() {
+    var mm = window.matchMedia;
+    var touch = !!(mm && mm(TOUCH_QUERY).matches);
+    var compact = !!(mm && mm(COMPACT_QUERY).matches);
+    document.documentElement.setAttribute("data-touch", touch ? "true" : "false");
+    return { touch: touch, compact: compact };
+  }
+
+  function sameDevice(a, b) {
+    return !!a && !!b && a.touch === b.touch && a.compact === b.compact;
+  }
+
   window.aq = {
     /* Current OS color scheme; also subscribes once so "Auto" follows OS changes live. */
     osScheme: function () {
@@ -93,8 +112,68 @@
       return [classes, "aq-main view-" + view];
     },
 
+    /* Current device signal; subscribes once so rotating a phone re-renders the charts. Navigation re-runs this,
+       so it only returns a value when something changed (no redundant chart re-renders). */
+    device: function () {
+      if (!deviceListening && window.matchMedia) {
+        deviceListening = true;
+        var push = function () {
+          var next = readDevice();
+          if (!sameDevice(next, lastDevice)) {
+            lastDevice = next;
+            window.dash_clientside.set_props("device", { data: next });
+          }
+        };
+        [TOUCH_QUERY, COMPACT_QUERY].forEach(function (q) {
+          window.matchMedia(q).addEventListener("change", push);
+        });
+      }
+      var current = readDevice();
+      if (sameDevice(current, lastDevice)) { return noUpdate(); }
+      lastDevice = current;
+      return current;
+    },
+
     toggleSheet: function (_n, open) {
+      if (!open) {
+        // Opening: start at the top, where the selected neighborhood's card is.
+        var scroller = document.querySelector(".panel > .panel-scroll");
+        if (scroller) { scroller.scrollTop = 0; }
+      }
       return !open;
+    },
+
+    /* Chart frame state (dash_app.components.chart_frame): "is-zoomed" shows "Reset zoom"; "is-unlocked" means
+       drag-to-zoom is on (touch screens start locked so a swipe scrolls the page). The server resets the class
+       whenever it sends a new figure. A Zoom press is detected by comparing n_clicks with the count stored on
+       the frame element (Dash's "triggered" list is not reliable here: dcc.Graph rewrites its figure on zoom). */
+    chartFrame: function (name, relayout, zoomClicks, cls) {
+      var classes = (cls || "chart-frame").split(/\s+/).filter(Boolean);
+      function has(c) { return classes.indexOf(c) >= 0; }
+      function set(c, on) {
+        classes = classes.filter(function (x) { return x !== c; });
+        if (on) { classes.push(c); }
+      }
+      var frame = document.getElementById(name + "-frame");
+      var clicks = zoomClicks || 0;
+      if (frame && clicks !== Number(frame.getAttribute("data-zoom-clicks") || 0)) {
+        frame.setAttribute("data-zoom-clicks", String(clicks));
+        var unlocked = !has("is-unlocked");
+        var gd = document.querySelector("#" + name + "-graph .js-plotly-plot");
+        if (gd && window.Plotly) { window.Plotly.relayout(gd, { dragmode: unlocked ? "zoom" : false }); }
+        set("is-unlocked", unlocked);
+        return classes.join(" ");
+      }
+      if (!relayout) { return noUpdate(); }
+      var keys = Object.keys(relayout);
+      if (keys.some(function (k) { return /autorange$/.test(k) && relayout[k] === true; })) {
+        set("is-zoomed", false);  // double-click / double-tap reset
+      } else if (keys.some(function (k) { return /^[xy]axis\d*\.range/.test(k); })) {
+        set("is-zoomed", true);
+      } else {
+        return noUpdate();  // e.g. autosize or our own dragmode change
+      }
+      return classes.join(" ");
     },
 
     /* Remember the map viewport (for share links) from Plotly's relayout events. */

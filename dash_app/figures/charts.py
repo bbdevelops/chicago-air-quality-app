@@ -32,14 +32,32 @@ def split_title(fig: go.Figure) -> tuple[go.Figure, str]:
     return fig, title
 
 
+def finish_chart(fig: go.Figure, device: dict | None, *, zoomable: bool = True) -> go.Figure:
+    """Apply the device's interaction mode.
+
+    Touch screens get ``dragmode=False`` so a swipe over the chart scrolls the page (plotly.js only cancels the
+    browser's touch scrolling while a drag mode is active); a tap still shows the hover values, and the chart
+    frame's Zoom button turns drag-to-zoom on. Mouse users drag to zoom as before.
+    Zoomable charts must autorange their axes (Reset/double-click then restore the original view); an axis
+    with a deliberately fixed range gets ``fixedrange=True``. Non-zoomable charts never pan or zoom.
+    """
+    touch = bool((device or {}).get("touch"))
+    fig.update_layout(dragmode="zoom" if zoomable and not touch else False)
+    if not zoomable:
+        fig.update_xaxes(fixedrange=True)
+        fig.update_yaxes(fixedrange=True)
+    return fig
+
+
 def empty_figure(tokens: ThemeTokens, message: str) -> go.Figure:
     fig = go.Figure()
     fig.update_layout(
         template=plotly_template(tokens.id),
-        xaxis={"visible": False},
-        yaxis={"visible": False},
+        xaxis={"visible": False, "fixedrange": True},
+        yaxis={"visible": False, "fixedrange": True},
         annotations=[{"text": message, "showarrow": False, "font": {"size": 14, "color": tokens.muted}}],
         height=260,
+        dragmode=False,
     )
     return fig
 
@@ -51,8 +69,14 @@ def trend_figure(
     chart_style: str,
     tokens: ThemeTokens,
     highlight: tuple[date, date] | None = None,
+    compact: bool = False,
 ) -> go.Figure:
-    """Citywide pollutant (line/area) vs daily complaints (bars), with the selected window highlighted."""
+    """Citywide pollutant (line/area) vs daily complaints (bars), with the selected window highlighted.
+
+    The legend sits at the top of the figure in container coordinates, so it can never spill out of the chart
+    (below the x-axis it had only a few pixels to spare). ``compact`` (phone width) drops the axis titles, which
+    were clipped, and puts the units in the legend instead.
+    """
     if daily.empty:
         return empty_figure(tokens, "No sensor readings in this window.")
     pol = POLLUTANTS[pollutant]
@@ -67,7 +91,8 @@ def trend_figure(
     )
     fig.add_trace(
         go.Scatter(
-            x=daily["date"], y=daily[pol.column], name=f"Citywide {pol.label} average",
+            x=daily["date"], y=daily[pol.column],
+            name=f"Citywide {pol.label} avg ({pol.unit})" if compact else f"Citywide {pol.label} average",
             mode="lines", line={"width": 2, "color": tokens.accent},
             fill="tozeroy" if chart_style == "area" else None,
             fillcolor=tokens.panel_bg if chart_style == "area" else None,
@@ -80,24 +105,39 @@ def trend_figure(
         x1 = pd.Timestamp(highlight[1]) + pd.Timedelta(hours=12)
         fig.add_vrect(
             x0=x0, x1=x1, fillcolor=tokens.accent, opacity=0.14, line_width=0, layer="below",
-            annotation_text="Your selection", annotation_position="top left",
+            # Right-anchored: the label extends left, inside the data (a left-anchored label at the end of
+            # the window stretched the x-axis weeks past the last data day).
+            annotation_text="Your selection", annotation_position="top right",
             annotation_font={"color": tokens.muted, "size": 11},
         )
     fig.update_layout(
         template=plotly_template(tokens.id),
         title=f"{pol.label} vs 311 complaints, citywide",
-        legend={"orientation": "h", "y": -0.18, "x": 0},
+        legend={"orientation": "h", "x": 0, "xanchor": "left", "y": 1, "yanchor": "top", "yref": "container"},
         hovermode="x unified",
         bargap=0.15,
+        # Explicit height: without one, a zoom makes dcc.Graph re-measure its container, which collapses to the
+        # CSS min-height while the plot stays 450px tall - the next section then covers the chart (issue #5).
+        height=400 if compact else 450,
         margin={"l": 8, "r": 8, "t": 48, "b": 8},
     )
-    fig.update_yaxes(title_text=f"{pol.label} ({pol.unit})", secondary_y=False, rangemode="tozero")
-    fig.update_yaxes(title_text="Complaints", secondary_y=True, showgrid=False, rangemode="tozero")
+    fig.update_yaxes(
+        title_text=None if compact else f"{pol.label} ({pol.unit})", secondary_y=False, rangemode="tozero"
+    )
+    fig.update_yaxes(
+        title_text=None if compact else "Complaints", secondary_y=True, showgrid=False, rangemode="tozero"
+    )
     return fig
 
 
-def calendar_figure(daily: pd.DataFrame, *, month: str, metric: str, tokens: ThemeTokens) -> go.Figure:
-    """Calendar-style heatmap (weeks x weekdays) of one month."""
+def calendar_figure(
+    daily: pd.DataFrame, *, month: str, metric: str, tokens: ThemeTokens, compact: bool = False
+) -> go.Figure:
+    """Calendar-style heatmap (weeks x weekdays) of one month.
+
+    ``compact`` (phone portrait): no "Week of ..." row labels (every cell already shows its day number) and a
+    horizontal color scale under the grid, so the grid gets the full width. Wider screens are unchanged.
+    """
     column, title = CALENDAR_METRICS[metric]
     source = daily[daily["date"].dt.to_period("M").astype(str) == month].copy()
     if source.empty:
@@ -129,11 +169,19 @@ def calendar_figure(daily: pd.DataFrame, *, month: str, metric: str, tokens: The
                 {"x": day, "y": label, "text": text[i, j], "showarrow": False,
                  "font": {"size": 11, "color": readable_text_color(cell)}}
             )
+    colorbar = (
+        {
+            "orientation": "h", "x": 0.5, "xanchor": "center", "y": 0, "yanchor": "bottom", "yref": "container",
+            "thickness": 10, "len": 0.9,  # no title: the chart title already names the metric and unit
+        }
+        if compact
+        else {"title": {"text": title}, "thickness": 12}
+    )
     fig = go.Figure(
         go.Heatmap(
             z=z, x=WEEKDAYS, y=week_labels, zmin=lo, zmax=hi,
             colorscale=tokens.sequential, xgap=3, ygap=3,
-            colorbar={"title": {"text": title}, "thickness": 12},
+            colorbar=colorbar,
             hovertemplate="%{y} · %{x}<br>" + title + ": %{z:.1f}<extra></extra>",
         )
     )
@@ -142,9 +190,9 @@ def calendar_figure(daily: pd.DataFrame, *, month: str, metric: str, tokens: The
         template=plotly_template(tokens.id),
         title=f"{title} by day, {month_label}",
         annotations=annotations,
-        yaxis={"autorange": "reversed", "showgrid": False},
+        yaxis={"autorange": "reversed", "showgrid": False, "showticklabels": not compact, "ticks": "" if compact else None},
         xaxis={"side": "top", "showgrid": False},
-        height=max(240, 70 + 46 * len(weeks)),
+        height=max(240, 70 + 46 * len(weeks)) + (40 if compact else 0),
         margin={"l": 8, "r": 8, "t": 70, "b": 8},
     )
     return fig
@@ -208,7 +256,8 @@ def lag_figure(lag_df: pd.DataFrame, *, tokens: ThemeTokens) -> go.Figure:
         template=plotly_template(tokens.id),
         title="Lead-lag correlation: PM2.5 on day t vs complaints on day t + lag",
         xaxis={"title": "Lag (days)", "dtick": 1},
-        yaxis={"title": "Correlation (r)", "range": [-limit, limit]},
+        # Symmetric on purpose (so +/- correlations compare fairly): zoom works along the lag axis only.
+        yaxis={"title": "Correlation (r)", "range": [-limit, limit], "fixedrange": True},
         height=360,
     )
     return fig

@@ -160,6 +160,12 @@ clientside_callback(
 )
 
 clientside_callback(
+    "function(_p){ return window.aq.device(); }",
+    Output(ids.DEVICE, "data"),
+    Input(ids.URL, "pathname"),
+)
+
+clientside_callback(
     "function(prefs, state, os){ return window.aq.resolveTheme(prefs, state, os); }",
     Output(ids.THEME, "data"),
     Output(ids.PROVIDER, "forceColorScheme"),

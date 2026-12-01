@@ -226,6 +226,101 @@ def test_lag_chart_fades_unreliable_lags() -> None:
     lag_df = pd.DataFrame({"lag_days": [-1, 0, 1], "correlation": [0.1, 0.2, -0.3], "n_pairs": [44, 45, 10]})
     fig = lag_figure(lag_df, tokens=DARK)
     assert list(fig.data[0].marker.opacity) == [1.0, 1.0, 0.3]
+    assert fig.layout.yaxis.fixedrange is True  # the symmetric r axis is deliberate; zoom works along x only
+
+
+def test_touch_screens_get_scroll_friendly_charts() -> None:
+    """Issue #5: plotly.js only cancels touch scrolling while a drag mode is on, so touch charts start with none."""
+    from dash_app.figures.charts import empty_figure, finish_chart, rankings_figure
+
+    def fig():
+        return rankings_figure(app_data.selection_for(ViewState()).map_metrics, pollutant="pm25", tokens=DARK)
+
+    assert finish_chart(fig(), {"touch": True, "compact": True}).layout.dragmode is False
+    assert finish_chart(fig(), {"touch": False, "compact": False}).layout.dragmode == "zoom"
+    assert finish_chart(fig(), None).layout.dragmode == "zoom"  # before the browser reports the device
+    locked = finish_chart(fig(), {"touch": False}, zoomable=False)
+    assert locked.layout.dragmode is False and locked.layout.xaxis.fixedrange and locked.layout.yaxis.fixedrange
+    assert empty_figure(DARK, "nothing").layout.dragmode is False
+
+
+def test_trend_legend_cannot_spill_out_and_the_axis_ends_with_the_data() -> None:
+    from dash_app.figures.charts import trend_figure
+
+    daily = app_data.context_for(ViewState()).city_daily
+    fig = trend_figure(daily, pollutant="pm25", chart_style="line", tokens=DARK,
+                       highlight=(date(2026, 2, 14), date(2026, 2, 14)))
+    assert fig.layout.legend.yref == "container" and fig.layout.legend.yanchor == "top"
+    label = fig.layout.annotations[0]
+    assert label.text == "Your selection" and label.xanchor == "right"  # extends left, inside the data
+    assert fig.layout.yaxis.title.text and fig.layout.yaxis2.title.text
+    compact = trend_figure(daily, pollutant="pm25", chart_style="line", tokens=DARK, compact=True)
+    assert compact.layout.yaxis.title.text is None and compact.layout.yaxis2.title.text is None
+    assert "µg/m³" in compact.data[1].name  # the unit moves into the legend
+
+
+def test_every_chart_has_an_explicit_height() -> None:
+    """Without layout.height, a zoom collapses the graph's container and the next section covers the chart."""
+    from dash_app.figures.charts import (
+        calendar_figure,
+        empty_figure,
+        lag_figure,
+        rankings_figure,
+        spike_figure,
+        trend_figure,
+    )
+
+    daily = app_data.context_for(ViewState()).city_daily
+    lag_df = pd.DataFrame({"lag_days": [0, 1], "correlation": [0.2, 0.1], "n_pairs": [40, 40]})
+    spike_df = pd.DataFrame({"offset_day": [-1, 0, 1], "mean_complaints": [1.0, 2.0, 1.5]})
+    figures = [
+        trend_figure(daily, pollutant="pm25", chart_style="line", tokens=DARK),
+        trend_figure(daily, pollutant="pm25", chart_style="line", tokens=DARK, compact=True),
+        calendar_figure(daily, month="2026-01", metric="pm25", tokens=DARK),
+        rankings_figure(app_data.selection_for(ViewState()).map_metrics, pollutant="pm25", tokens=DARK),
+        lag_figure(lag_df, tokens=DARK),
+        spike_figure(spike_df, 1.0, top_pct=10, tokens=DARK),
+        empty_figure(DARK, "nothing"),
+    ]
+    assert all(fig.layout.height for fig in figures)
+
+
+def test_compact_calendar_gives_the_grid_the_full_width() -> None:
+    from dash_app.figures.charts import calendar_figure
+
+    daily = app_data.context_for(ViewState()).city_daily
+    wide = calendar_figure(daily, month="2026-01", metric="pm25", tokens=DARK)
+    assert wide.layout.yaxis.showticklabels is True and wide.data[0].y[0].startswith("Week of")
+    assert wide.data[0].colorbar.orientation is None  # unchanged: vertical scale on the right
+    compact = calendar_figure(daily, month="2026-01", metric="pm25", tokens=DARK, compact=True)
+    assert compact.layout.yaxis.showticklabels is False
+    assert compact.data[0].colorbar.orientation == "h" and compact.data[0].colorbar.yref == "container"
+    assert len(compact.layout.annotations) == 31  # every cell still shows its day number
+
+
+def test_chart_frames_have_zoom_and_reset_controls(dash_app) -> None:
+    from dash_app.pages import lag, rankings, trends
+
+    ids_in = {}
+    for module in (trends, rankings, lag):
+        layout = module.layout()
+
+        def walk(node):
+            if node is None or isinstance(node, (str, int, float)):
+                return
+            if isinstance(node, (list, tuple)):
+                for item in node:
+                    walk(item)
+                return
+            node_id = getattr(node, "id", None)
+            if isinstance(node_id, str):
+                ids_in[node_id] = node
+            walk(getattr(node, "children", None))
+
+        walk(layout)
+    for name in ("trends", "rankings", "lag", "spike"):
+        assert {f"{name}-frame", f"{name}-graph", f"{name}-zoom", f"{name}-reset"} <= set(ids_in)
+    assert "calendar-graph" in ids_in and "calendar-zoom" not in ids_in  # the calendar never zooms
 
 
 def test_rankings_height_grows_with_rows() -> None:
@@ -248,12 +343,30 @@ def test_map_callback_skips_identical_rerenders(dash_app) -> None:
     assert render_map(pollutant_only, theme, None, 0, key) == (no_update, no_update)
 
 
-def test_clicking_a_sensor_selects_its_neighborhood(dash_app) -> None:
+def test_tapping_the_map_selects_without_raising_the_sheet(dash_app) -> None:
+    """Issue #5: the sheet stays down so the tap's popup stays visible (and an open sheet collapses)."""
     from dash_app.pages.map import select_neighborhood
 
-    assert select_neighborhood({"points": [{"location": "A"}]}) == ("A", True)
-    assert select_neighborhood({"points": [{"customdata": "B", "lat": 41.2}]}) == ("B", True)
+    assert select_neighborhood({"points": [{"location": "A"}]}) == ("A", False)
+    assert select_neighborhood({"points": [{"customdata": "B", "lat": 41.2}]}) == ("B", False)  # a sensor
     assert select_neighborhood({"points": [{}]}) == (no_update, no_update)
+
+
+def test_peek_bar_previews_the_tapped_neighborhood() -> None:
+    from dash_app.panel import peek_summary
+
+    selection = app_data.selection_for(ViewState())
+    children, label = peek_summary(selection, DARK, "pm25", "A")
+    text = " ".join(_texts(children))
+    assert "A" in text and "PM2.5" in text and "Details" in text
+    assert label == "Show details for A"
+    children, label = peek_summary(selection, DARK, "aqi", "A")
+    assert selection.map_metrics.set_index("neighborhood").loc["A", "pm25_aqi_map_value"] >= 0
+    assert any(t.startswith(" · ") and "PM2.5" not in t for t in _texts(children))  # AQI metric: category name
+    children, label = peek_summary(selection, DARK, "pm25", None)
+    assert selection.kpis.aqi_label in " ".join(_texts(children)) and label == "Show air quality summary"
+    _children, label = peek_summary(selection, DARK, "pm25", "Atlantis")  # outside the filter: citywide
+    assert label == "Show air quality summary"
 
 
 def test_share_query_has_explicit_dates_theme_and_map_view(dash_app) -> None:

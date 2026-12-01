@@ -54,6 +54,8 @@ html, body {
 .aq-icon-download { --icon: url("icons/download.svg"); }
 .aq-icon-copy { --icon: url("icons/copy.svg"); }
 .aq-icon-check { --icon: url("icons/check.svg"); }
+.aq-icon-zoom { --icon: url("icons/zoom.svg"); }
+.aq-icon-reset { --icon: url("icons/reset.svg"); }
 .aq-icon-logo { --icon: url("icons/logo.svg"); color: var(--aq-accent); }
 
 /* ── Header ───────────────────────────────────────────────────────────── */
@@ -156,14 +158,15 @@ html, body {
   bottom: 16px;
   left: 12px;
   width: clamp(220px, var(--legend-w, 58%), 340px);
-  padding: calc(10px * var(--legend-scale)) calc(12px * var(--legend-scale));
+  padding: 0;
   border-radius: 10px;
   background: var(--aq-panel-bg);
   border: 1px solid var(--aq-panel-border);
   font-size: calc(0.78rem * var(--legend-scale));
   line-height: 1.35;
   backdrop-filter: blur(4px);
-  pointer-events: none;
+  /* Taps on the legend must never reach the map underneath (that selected a neighborhood). */
+  pointer-events: auto;
 }
 .map-legend:empty { display: none; }
 .legend-bottom-right { left: auto; right: 12px; }
@@ -174,26 +177,27 @@ html, body {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 0;
-  margin: 0 0 6px;
+  min-height: 32px;
+  padding: calc(8px * var(--legend-scale)) calc(12px * var(--legend-scale));
+  margin: 0;
   border: 0;
+  border-radius: 10px;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  pointer-events: auto;
 }
+.legend-body { padding: 0 calc(12px * var(--legend-scale)) calc(10px * var(--legend-scale)); }
 .legend-title { font-weight: 700; color: var(--aq-accent); flex: 1; }
 .legend-strip { display: none; gap: 2px; }
 .legend-strip-swatch { width: 12px; height: 10px; border-radius: 2px; }
 .legend-strip-bar { width: 64px; height: 10px; border-radius: 2px; }
-.legend-chevron { transform: rotate(180deg); transition: transform 0.2s; opacity: 0.7; }
+.legend-chevron { width: 1.35em; height: 1.35em; transform: rotate(180deg); transition: transform 0.2s; opacity: 0.8; }
 /* Desktop: expanded by default; toggling collapses it. */
 .map-legend.is-toggled .legend-body { display: none; }
 .map-legend.is-toggled .legend-strip { display: inline-flex; }
 .map-legend.is-toggled .legend-chevron { transform: none; }
-.map-legend.is-toggled .legend-head { margin-bottom: 0; }
 .legend-aqi { display: grid; gap: 2px; }
 .legend-row { display: flex; align-items: center; gap: 8px; }
 .legend-row-note { margin-top: 6px; }
@@ -273,9 +277,39 @@ html, body {
 .page-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0; }
 .toolbar-label { font-size: 0.75rem; color: var(--aq-muted); }
 .page-caption { color: var(--aq-muted); font-size: 0.85rem; margin: 6px 0 8px; line-height: 1.45; }
-.chart { min-height: 260px; }
-.chart-title { font-size: 1rem; color: var(--aq-accent); margin: 18px 0 0; font-weight: 600; }
+.chart { min-height: 260px; border-radius: 8px; }
+.chart-frame { margin-top: 18px; }
+.chart-head { display: flex; align-items: flex-start; gap: 8px; }
+.chart-title { flex: 1; font-size: 1rem; color: var(--aq-accent); margin: 0; font-weight: 600; }
 .chart-title:empty { display: none; }
+.chart-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; flex: none; }
+.chart-btn {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--aq-panel-border);
+  background: var(--aq-panel-bg);
+  color: var(--aq-font-color);
+  font: inherit;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chart-btn:hover { color: var(--aq-accent); border-color: var(--aq-accent); }
+/* Touch screens start with zoom off (a swipe scrolls the page); "Zoom" turns drag-to-zoom on for one chart. */
+html[data-touch="true"] .chart-zoom { display: inline-flex; }
+html[data-touch="true"] .chart-btn { min-height: 36px; }
+.chart-frame.is-zoomed .chart-reset { display: inline-flex; }
+.chart-zoom .when-unlocked { display: none; }
+.chart-frame.is-unlocked .chart-zoom { color: var(--aq-accent); border-color: var(--aq-accent); }
+.chart-frame.is-unlocked .chart-zoom .when-unlocked { display: inline; }
+.chart-frame.is-unlocked .chart-zoom .when-locked { display: none; }
+.chart-hint { display: none; color: var(--aq-muted); font-size: 0.8rem; margin-top: 4px; }
+.chart-frame.is-unlocked .chart-hint { display: block; }
+.chart-frame.is-unlocked .chart { outline: 2px solid var(--aq-accent); outline-offset: 2px; }
 .slider-wrap { width: 220px; padding-bottom: 18px; }
 .callout { margin: 8px 0; }
 .about-text { font-size: 0.85rem; line-height: 1.5; }
@@ -391,11 +425,10 @@ html, body {
   .map-legend .legend-body { display: none; }
   .map-legend .legend-strip { display: inline-flex; }
   .map-legend .legend-chevron { transform: none; }
-  .map-legend .legend-head { margin-bottom: 0; }
+  .map-legend .legend-head { min-height: 44px; }
   .map-legend.is-toggled .legend-body { display: block; }
   .map-legend.is-toggled .legend-strip { display: none; }
   .map-legend.is-toggled .legend-chevron { transform: rotate(180deg); }
-  .map-legend.is-toggled .legend-head { margin-bottom: 6px; }
   .map-legend { width: auto; right: auto; max-width: calc(100% - 16px); }
   .map-legend.is-toggled { right: 8px; }
   .legend-range { display: none; }
@@ -437,12 +470,25 @@ html, body {
   }
   .panel-peek .aq-icon-chevron-up { margin-left: auto; transition: transform 0.25s; }
   .panel.is-open .panel-peek .aq-icon-chevron-up { transform: rotate(180deg); }
-  .peek-summary { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .peek-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; }
   .peek-aqi { min-width: 2.6em; text-align: center; border-radius: 8px; padding: 4px 6px; font-weight: 800; }
-  .peek-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .peek-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .peek-sub { color: var(--aq-muted); }
-  .panel-body { overflow-y: auto; padding-top: 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .peek-cta { margin-left: auto; flex: none; color: var(--aq-accent); font-size: 0.8rem; }
+  .panel.is-open .peek-cta { display: none; }
+  /* The Loading wrapper (not .panel-body) is the sheet's flex child, so it is the scroll container.
+     dcc.Loading puts parent_className on its outer and inner div; only the outer one is the panel's child. */
+  .panel > .panel-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .panel-body { padding-top: 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   .panel:not(.is-open) .panel-body { visibility: hidden; }
+  /* A tapped neighborhood's card comes first when the sheet opens. */
+  .panel.has-selection #neighborhood-detail { order: -1; }
 
   .page { padding: 12px 12px 32px; }
   .page-title { font-size: 1.15rem; }

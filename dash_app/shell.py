@@ -255,11 +255,15 @@ def _panel() -> html.Aside:
         [
             html.Button(
                 [html.Span(id=ids.PEEK, className="peek-summary"), icon("chevron-up")],
-                id="panel-peek-button",
+                id=ids.PEEK_BUTTON,
                 className="panel-peek",
                 **{"aria-label": "Show air quality summary"},
             ),
-            dcc.Loading(html.Div(id=ids.PANEL_BODY, className="panel-body"), type="dot", delay_show=400),
+            # The Loading wrapper is the sheet's scroll container on phones (it is the flex child, not the body).
+            dcc.Loading(
+                html.Div(id=ids.PANEL_BODY, className="panel-body"),
+                type="dot", delay_show=400, parent_className="panel-scroll",
+            ),
         ],
         id=ids.PANEL,
         className="panel",
@@ -465,6 +469,7 @@ def _stores() -> list[Any]:
         dcc.Store(id=ids.PREFS_PATCH, storage_type="memory"),
         dcc.Store(id=ids.THEME, storage_type="memory"),
         dcc.Store(id=ids.OS_SCHEME, storage_type="memory"),
+        dcc.Store(id=ids.DEVICE, storage_type="memory"),
         dcc.Store(id=ids.URL_QUERY, storage_type="memory"),
         dcc.Store(id=ids.SHARE_QUERY, storage_type="memory"),
         dcc.Store(id=ids.MAP_VIEW, storage_type="memory"),
