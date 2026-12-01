@@ -21,7 +21,7 @@ import time
 
 import pandas as pd
 from _common import COMPLAINTS_RAW, RAW_DIR, cache_is_fresh, setup_logging
-from _socrata import load_socrata_config, load_token, make_client
+from _socrata import get_with_retry, load_socrata_config, load_token, make_client
 
 # ---------------------------------------------------------------------------
 # Config
@@ -67,7 +67,8 @@ def pull_complaints(app_token: str | None, app_secret: str | None = None) -> pd.
             log.info("Pulling CDPH complaints since %s (auth attempt %d) …",
                      START_DATE, attempt + 1)
             log.info("  GET  offset=%d  limit=%d", offset, BATCH_SIZE)
-            batch = client.get(
+            batch = get_with_retry(
+                client,
                 DATASET_ID,
                 where=where_clause,
                 limit=BATCH_SIZE,
@@ -88,7 +89,8 @@ def pull_complaints(app_token: str | None, app_secret: str | None = None) -> pd.
     while len(batch) == BATCH_SIZE:
         time.sleep(1)  # Respectful pacing
         log.info("  GET  offset=%d  limit=%d", offset, BATCH_SIZE)
-        batch = client.get(
+        batch = get_with_retry(
+            client,
             DATASET_ID,
             where=where_clause,
             limit=BATCH_SIZE,

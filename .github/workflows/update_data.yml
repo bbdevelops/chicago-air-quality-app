@@ -13,13 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.13'
           cache: 'pip'
@@ -33,12 +33,30 @@ jobs:
         env:
           SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
           SOCRATA_APP_SECRET: ${{ secrets.SOCRATA_APP_SECRET }}
+        # get_with_retry already rides out short API blips; this retries the whole pipeline
+        # for longer Socrata outages (e.g. the 503s on 2026-11-06, 11-09 and 11-23).
         run: |
-          python run_pipeline.py --force
+          for attempt in 1 2 3; do
+            if python run_pipeline.py --force; then exit 0; fi
+            echo "::warning::Pipeline attempt $attempt failed"
+            if [ "$attempt" -lt 3 ]; then sleep 300; fi
+          done
+          exit 1
 
       - name: Commit and push changes
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
           git add data/clean/*.csv data/clean/*.geojson
-          git diff --quiet && git diff --staged --quiet || (git commit -m "chore: daily data refresh [skip ci]" && git push origin main)
+          if git diff --staged --quiet; then
+            echo "No data changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: daily data refresh [skip ci]"
+          # main may have moved while the pipeline ran (e.g. a PR merge): rebase, then push.
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin main && git push origin main; then exit 0; fi
+            echo "::warning::Push attempt $attempt failed; retrying"
+            sleep 15
+          done
+          exit 1

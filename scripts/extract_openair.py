@@ -16,6 +16,7 @@ Respectful API usage:
   - App token from .env
   - CSV cache with 24 h freshness check
   - 1 s sleep between paginated requests
+  - Transient API failures (429/5xx, timeouts) retried with backoff
   - $select to pull only needed columns
   - $where date filter to limit payload
 """
@@ -26,7 +27,7 @@ import time
 
 import pandas as pd
 from _common import OPENAIR_RAW, RAW_DIR, cache_is_fresh, setup_logging
-from _socrata import load_socrata_config, load_token, make_client
+from _socrata import get_with_retry, load_socrata_config, load_token, make_client
 
 # ---------------------------------------------------------------------------
 # Config
@@ -72,7 +73,7 @@ def pull_openair(app_token: str | None, app_secret: str | None = None) -> pd.Dat
         params = dict(where=where_clause, limit=BATCH_SIZE, order="startofperiod ASC", **kwargs)
         if use_select:
             params["select"] = SELECT_COLS
-        return cl.get(DATASET_ID, **params)
+        return get_with_retry(cl, DATASET_ID, **params)
 
     # Try authenticated → token-only → unauthenticated
     client = None
