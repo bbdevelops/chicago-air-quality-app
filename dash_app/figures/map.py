@@ -1,9 +1,12 @@
 """Main map figure: neighborhood choropleth or sensor heatmap, plus optional sensor/complaint layers.
 
 Purpose: pure figure builder (no Dash imports) - easy to unit-test, reused by the map callback.
-Inputs:  a Selection, the ViewState (metric, mode, layers), ThemeTokens, the display-GeoJSON URL.
+Inputs:  a Selection, the ViewState (metric, mode, layers), ThemeTokens, the display-GeoJSON URL, and whether the
+         browser can start WebGL.
 Outputs: a go.Figure. Geometry is referenced by URL (fetched once and cached by the browser), so callback
          payloads stay small; the legend is HTML (dash_app.legend), so colorbars/legends are hidden here.
+         With WebGL: MapLibre traces on a street basemap. Without it (MapLibre cannot start, so the map would stay
+         blank): the same layers as plain SVG geo traces, with no basemap.
 Used by: dash_app.pages.map callbacks.
 """
 
@@ -24,6 +27,7 @@ from aqi import aqi_category
 from dash_app.theming import plotly_template
 
 NEIGHBORHOOD_OPACITY = 0.58
+SIMPLIFIED_OPACITY = 0.85  # no basemap under the simplified map, so the fills can be stronger
 UNAVAILABLE_COLOR = "#7a7a7a"
 HALO_COLOR = "#000000"
 
@@ -88,8 +92,13 @@ def _complaint_hover(points: pd.DataFrame) -> list[str]:
     ]
 
 
-def _empty_geo_trace() -> go.Scattermap:
-    return go.Scattermap(lat=[], lon=[], mode="markers", showlegend=False, hoverinfo="none")
+def _trace_types(webgl: bool) -> tuple[type, type]:
+    """(area, points) trace classes: MapLibre (WebGL) or plain SVG geo traces taking the same arguments."""
+    return (go.Choroplethmap, go.Scattermap) if webgl else (go.Choropleth, go.Scattergeo)
+
+
+def _empty_geo_trace(points: type) -> go.BaseTraceType:
+    return points(lat=[], lon=[], mode="markers", showlegend=False, hoverinfo="none")
 
 
 def build_map_figure(
@@ -101,32 +110,50 @@ def build_map_figure(
     uirevision: str = "map",
     selected_neighborhood: str | None = None,
     boundary_neighborhoods: tuple[str, ...] | list[str] | None = None,
+    webgl: bool = True,
 ) -> go.Figure:
+    """The map figure. ``webgl=False`` draws the simplified version for browsers that cannot start WebGL."""
     metric = METRICS[state.metric]
     cmin, cmax = color_range(metric, state.mode, selection)
     scale = tokens.scale_for(metric.scale_kind)
+    area_trace, point_trace = _trace_types(webgl)
+    # Shapes are matched by their "neighborhood" property; geo traces need that match mode spelled out.
+    shapes: dict = {"geojson": geojson_url, "featureidkey": "properties.neighborhood"}
+    if not webgl:
+        shapes["locationmode"] = "geojson-id"
     traces: list[go.BaseTraceType] = []
 
     if state.mode == "heatmap":
         heat = selection.sensors.dropna(subset=["lat", "lon", metric.heatmap_col])
-        traces.append(
-            go.Densitymap(
-                lat=heat["lat"], lon=heat["lon"], z=heat[metric.heatmap_col], radius=28, coloraxis="coloraxis",
-                text=_sensor_hover(heat), hovertemplate="%{text}<extra></extra>", name="Heatmap",
+        hover = {"text": _sensor_hover(heat), "hovertemplate": "%{text}<extra></extra>", "name": "Heatmap"}
+        if heat.empty:
+            traces.append(_empty_geo_trace(point_trace))
+        elif webgl:
+            traces.append(
+                go.Densitymap(
+                    lat=heat["lat"], lon=heat["lon"], z=heat[metric.heatmap_col], radius=28, coloraxis="coloraxis",
+                    **hover,
+                )
             )
-            if not heat.empty
-            else _empty_geo_trace()
-        )
+        else:
+            # No density layer without WebGL: one large, soft dot per sensor, colored by its value.
+            traces.append(
+                go.Scattergeo(
+                    lat=heat["lat"], lon=heat["lon"], mode="markers",
+                    marker={"size": 22, "color": heat[metric.heatmap_col], "coloraxis": "coloraxis", "opacity": 0.7},
+                    **hover,
+                )
+            )
     else:
         mm = selection.map_metrics
         values = pd.to_numeric(mm[metric.choropleth_col], errors="coerce")
         has_value = values.notna()
         shown, missing = mm[has_value], mm[~has_value]
         traces.append(
-            go.Choroplethmap(
-                geojson=geojson_url, featureidkey="properties.neighborhood",
+            area_trace(
+                **shapes,
                 locations=shown["neighborhood"], z=values[has_value], coloraxis="coloraxis",
-                marker={"opacity": NEIGHBORHOOD_OPACITY, "line": {"width": 0}},
+                marker={"opacity": NEIGHBORHOOD_OPACITY if webgl else SIMPLIFIED_OPACITY, "line": {"width": 0}},
                 text=_neighborhood_hover(metric, shown, values[has_value]), hovertemplate="%{text}<extra></extra>",
                 name="Neighborhoods",
             )
@@ -134,8 +161,8 @@ def build_map_figure(
         if not missing.empty:
             # Neighborhoods with no value stay visible (grey) and clickable for their details.
             traces.append(
-                go.Choroplethmap(
-                    geojson=geojson_url, featureidkey="properties.neighborhood",
+                area_trace(
+                    **shapes,
                     locations=missing["neighborhood"], z=np.zeros(len(missing)),
                     colorscale=[[0, UNAVAILABLE_COLOR], [1, UNAVAILABLE_COLOR]], showscale=False,
                     marker={"opacity": 0.22, "line": {"width": 0}},
@@ -149,8 +176,8 @@ def build_map_figure(
     outlines = list(boundary_neighborhoods) if boundary_neighborhoods else list(selection.map_metrics["neighborhood"])
     if outlines:
         traces.append(
-            go.Choroplethmap(
-                geojson=geojson_url, featureidkey="properties.neighborhood",
+            area_trace(
+                **shapes,
                 locations=outlines, z=np.zeros(len(outlines)),
                 colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]], showscale=False,
                 marker={"line": {"color": tokens.boundary_line, "width": 1}}, hoverinfo="skip", name="Boundaries",
@@ -159,8 +186,8 @@ def build_map_figure(
 
     if selected_neighborhood:
         traces.append(
-            go.Choroplethmap(
-                geojson=geojson_url, featureidkey="properties.neighborhood",
+            area_trace(
+                **shapes,
                 locations=[selected_neighborhood], z=[0],
                 colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]], showscale=False,
                 marker={"line": {"color": tokens.accent, "width": 3}}, hoverinfo="skip", name="Selected",
@@ -172,14 +199,14 @@ def build_map_figure(
         sizes = sensor_marker_sizes(sensors["total_complaints"])
         # Dark halo underneath so markers stay visible on any fill color (scattermap has no marker outline).
         traces.append(
-            go.Scattermap(
+            point_trace(
                 lat=sensors["lat"], lon=sensors["lon"], mode="markers",
                 marker={"size": sizes + 3, "color": HALO_COLOR, "opacity": 0.55},
                 hoverinfo="skip", showlegend=False, name="Sensor halo",
             )
         )
         traces.append(
-            go.Scattermap(
+            point_trace(
                 lat=sensors["lat"], lon=sensors["lon"], mode="markers",
                 marker={
                     "size": sizes,
@@ -194,7 +221,7 @@ def build_map_figure(
     if "complaints" in state.layers and not selection.complaint_points.empty:
         points = selection.complaint_points
         traces.append(
-            go.Scattermap(
+            point_trace(
                 lat=points["latitude"], lon=points["longitude"], mode="markers",
                 marker={"size": 7, "color": tokens.marker_solid, "opacity": 0.95},
                 text=_complaint_hover(points), hovertemplate="%{text}<extra></extra>", name="Complaints",
@@ -202,13 +229,18 @@ def build_map_figure(
         )
 
     fig = go.Figure(data=traces)
+    if webgl:
+        fig.update_layout(map={"style": tokens.map_style, "center": CHICAGO_CENTER, "zoom": CHICAGO_ZOOM})
+    else:
+        # Plain SVG: no basemap or world outline, zoomed to the city's shapes.
+        fig.update_layout(
+            geo={
+                "fitbounds": "locations", "visible": False, "projection": {"type": "mercator"},
+                "bgcolor": "rgba(0,0,0,0)",
+            }
+        )
     fig.update_layout(
         template=plotly_template(tokens.id),
-        map={
-            "style": tokens.map_style,
-            "center": CHICAGO_CENTER,
-            "zoom": CHICAGO_ZOOM,
-        },
         coloraxis={"colorscale": scale, "cmin": cmin, "cmax": cmax, "showscale": False},
         coloraxis2={"colorscale": tokens.marker_scale, "showscale": False},
         showlegend=False,

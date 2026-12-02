@@ -165,6 +165,13 @@ clientside_callback(
     Input(ids.URL, "pathname"),
 )
 
+# Whether the browser can start WebGL (the map falls back to a simplified SVG map when it cannot).
+clientside_callback(
+    "function(_p){ return window.aq.webgl(); }",
+    Output(ids.WEBGL, "data"),
+    Input(ids.URL, "pathname"),
+)
+
 clientside_callback(
     "function(prefs, state, os){ return window.aq.resolveTheme(prefs, state, os); }",
     Output(ids.THEME, "data"),

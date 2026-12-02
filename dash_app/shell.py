@@ -194,6 +194,37 @@ def _share_popover() -> dmc.Popover:
     )
 
 
+def _map_notice() -> html.Div:
+    """Shown (by CSS, html[data-webgl="false"]) when the browser cannot start WebGL and the map is simplified.
+
+    It is the toolbar's last row, so it sits under the controls at any toolbar height and never under the
+    map actions; it can be dismissed for the rest of the visit.
+    """
+    return html.Div(
+        html.Div(
+            [
+                icon("info"),
+                html.Span(
+                    [
+                        html.B("Simplified map: "),
+                        "this browser couldn't start WebGL, so streets aren't shown. Turn on hardware acceleration "
+                        "or try another browser for the full map.",
+                    ],
+                    className="map-notice-text",
+                ),
+                dmc.ActionIcon(
+                    icon("close"), id=ids.MAP_NOTICE_CLOSE, variant="subtle", color="gray", size="sm",
+                    **{"aria-label": "Dismiss this notice"},
+                ),
+            ],
+            className="map-notice-box",
+        ),
+        id=ids.MAP_NOTICE,
+        className="map-notice",
+        role="status",
+    )
+
+
 def _map_area() -> html.Div:
     metric_data = [{"value": m.id, "label": m.short_label} for m in METRICS.values()]
     return html.Div(
@@ -235,6 +266,7 @@ def _map_area() -> html.Div:
                         ],
                         className="toolbar-row",
                     ),
+                    _map_notice(),
                 ],
                 id="map-toolbar",
                 className="map-toolbar",
@@ -470,6 +502,8 @@ def _stores() -> list[Any]:
         dcc.Store(id=ids.THEME, storage_type="memory"),
         dcc.Store(id=ids.OS_SCHEME, storage_type="memory"),
         dcc.Store(id=ids.DEVICE, storage_type="memory"),
+        dcc.Store(id=ids.WEBGL, storage_type="memory"),
+        dcc.Store(id=ids.MAP_NOTICE_DISMISSED, storage_type="session", data=False),
         dcc.Store(id=ids.URL_QUERY, storage_type="memory"),
         dcc.Store(id=ids.SHARE_QUERY, storage_type="memory"),
         dcc.Store(id=ids.MAP_VIEW, storage_type="memory"),

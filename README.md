@@ -174,6 +174,16 @@ A map-first Dash + Mantine app over the pipeline outputs in `data/clean/`. It wo
 - **Neighborhoods**: polygons show direct sensor averages where available. Neighborhoods without a sensor get **inverse-distance-weighted (IDW)** estimates from nearby sensors, flagged in the detail card, the legend and the Coverage view. Neighborhoods with no sensor in range are shown grey.
 - **Heatmap**: a sensor-driven density surface with neighborhood outlines for orientation.
 
+### "Simplified map" or a blank map?
+
+The street map needs **WebGL**. If the browser can't start it, the map switches to a simplified version: the same neighborhoods, colors and taps, without streets. A note at the top of the map explains why. To get the full map back:
+
+1. **Test WebGL.** Open https://get.webgl.org/ in the same browser. If the cube doesn't spin, the problem is in the browser or graphics setup, not in this app.
+2. **Restart the browser.** Quit it completely and reopen it. Browsers can switch off graphics features after a graphics crash, until they restart.
+3. **Turn on hardware acceleration** in the browser's settings. In Firefox it's under Settings → General → Performance.
+4. **Update** the graphics driver and the browser.
+5. **Firefox only:** if WebGL still fails, set `webgl.angle.force-warp` to `true` in `about:config`. Firefox then uses Windows' software renderer for WebGL. `about:support` → Graphics shows Firefox's reason for the failure.
+
 ### Run locally
 
 ```bash

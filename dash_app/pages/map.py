@@ -56,25 +56,28 @@ def geojson_url() -> str:
     Input(ids.THEME, "data"),
     Input(ids.SELECTED_HOOD, "data"),
     Input(ids.MAP_UIREV, "data"),
+    Input(ids.WEBGL, "data"),
     State(ids.MAP_KEY, "data"),
 )
-def render_map(state_dict, theme, selected, uirev, last_key):
+def render_map(state_dict, theme, selected, uirev, webgl, last_key):
     if not state_dict or not theme:
         return no_update, no_update
     state = ViewState.from_dict(state_dict)
     tokens = _tokens(theme)
     selection = selection_for(state)
+    webgl = webgl is not False  # not known yet -> the full map, as before the check existed
     key = [
         str(selection.params), state.metric, state.mode, list(state.layers), tokens.id, selected, uirev,
-        state.map_zoom, state.map_lat, state.map_lon,
+        state.map_zoom, state.map_lat, state.map_lon, webgl,
     ]
     if key == last_key:
         return no_update, no_update  # e.g. a Trends-only control changed
     fig = build_map_figure(
-        selection, state, tokens, geojson_url(), uirevision=f"map-{uirev or 0}", selected_neighborhood=selected,
-        boundary_neighborhoods=info().neighborhoods,
+        selection, state, tokens, geojson_url(), uirevision=f"{'map' if webgl else 'geo'}-{uirev or 0}",
+        selected_neighborhood=selected, boundary_neighborhoods=info().neighborhoods, webgl=webgl,
     )
-    if state.map_zoom is not None and state.map_lat is not None and state.map_lon is not None:
+    # A saved viewport (share link) is a MapLibre zoom/center; the simplified map always fits the city instead.
+    if webgl and state.map_zoom is not None and state.map_lat is not None and state.map_lon is not None:
         fig.update_layout(map={"zoom": state.map_zoom, "center": {"lat": state.map_lat, "lon": state.map_lon}})
     return fig, key
 
@@ -194,6 +197,20 @@ clientside_callback(
     "function(prefs){ return window.aq.mapHeight(prefs); }",
     Output(ids.MAP_WRAP, "style"),
     Input(ids.PREFS, "data"),
+)
+
+# "Simplified map" notice (shown by CSS when WebGL is unavailable): closing it hides it for the rest of the visit.
+clientside_callback(
+    "function(n){ return n ? true : window.dash_clientside.no_update; }",
+    Output(ids.MAP_NOTICE_DISMISSED, "data"),
+    Input(ids.MAP_NOTICE_CLOSE, "n_clicks"),
+    prevent_initial_call=True,
+)
+
+clientside_callback(
+    "function(dismissed){ return 'map-notice' + (dismissed ? ' is-dismissed' : ''); }",
+    Output(ids.MAP_NOTICE, "className"),
+    Input(ids.MAP_NOTICE_DISMISSED, "data"),
 )
 
 # The head button is re-created by every legend render; its mount must not count as a tap (it used to flip

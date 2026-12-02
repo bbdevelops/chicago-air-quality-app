@@ -167,6 +167,41 @@ def test_unavailable_neighborhoods_stay_visible_and_clickable() -> None:
     assert list(no_data.locations) == ["C"]
 
 
+def test_without_webgl_the_same_layers_are_drawn_as_plain_svg() -> None:
+    """Browsers that cannot start WebGL get a simplified map (MapLibre would leave it blank)."""
+    from dash_app.figures.map import build_map_figure
+
+    state = ViewState(
+        layers=("sensors", "complaints"), idw_max_km=2, start=date(2026, 1, 1), end=date(2026, 1, 31)
+    )
+    selection = app_data.selection_for(state)
+    full = build_map_figure(selection, state, DARK, GEO_URL, selected_neighborhood="A")
+    simple = build_map_figure(selection, state, DARK, GEO_URL, selected_neighborhood="A", webgl=False)
+    assert _names(simple) == _names(full)  # same layers, same order
+    assert "No data" in _names(simple) and "Selected" in _names(simple) and "Complaints" in _names(simple)
+    assert {t.type for t in simple.data} == {"choropleth", "scattergeo"}
+    layout = simple.to_plotly_json()["layout"]
+    assert "map" not in layout  # no MapLibre subplot and no basemap tiles
+    assert layout["geo"]["fitbounds"] == "locations" and layout["geo"]["visible"] is False
+    for trace in (t for t in simple.data if t.type == "choropleth"):
+        assert (trace.geojson, trace.featureidkey, trace.locationmode) == (
+            GEO_URL, "properties.neighborhood", "geojson-id",
+        )
+    assert simple.layout.coloraxis == full.layout.coloraxis  # same colors, so the HTML legend still applies
+    sensors = [next(t for t in fig.data if t.name == "Sensors") for fig in (full, simple)]
+    assert list(sensors[1].customdata) == list(sensors[0].customdata)  # tapping a sensor still selects
+
+
+def test_without_webgl_heatmap_mode_shows_colored_sensor_dots() -> None:
+    from dash_app.figures.map import build_map_figure
+
+    state = ViewState(mode="heatmap", metric="pm25", start=date(2026, 1, 1), end=date(2026, 1, 31))
+    fig = build_map_figure(app_data.selection_for(state), state, DARK, GEO_URL, webgl=False)
+    heat = fig.data[0]
+    assert (heat.type, heat.name, heat.marker.coloraxis) == ("scattergeo", "Heatmap", "coloraxis")
+    assert len(heat.lat) > 0 and not any(t.type == "densitymap" for t in fig.data)
+
+
 def test_legend_shows_named_aqi_categories_in_the_active_palette() -> None:
     from dash_app.legend import legend_children
 
@@ -336,11 +371,26 @@ def test_map_callback_skips_identical_rerenders(dash_app) -> None:
 
     theme = {"scheme": "dark", "vision": "standard", "id": "dark-standard"}
     state = {**ViewState().to_dict(), "__init__": True}
-    fig, key = render_map(state, theme, None, 0, None)
+    fig, key = render_map(state, theme, None, 0, None, None)
     assert fig is not no_update
-    assert render_map(state, theme, None, 0, key) == (no_update, no_update)
+    assert render_map(state, theme, None, 0, None, key) == (no_update, no_update)
     pollutant_only = {**state, "pollutant": "no2"}  # a Trends control: the map must not re-render
-    assert render_map(pollutant_only, theme, None, 0, key) == (no_update, no_update)
+    assert render_map(pollutant_only, theme, None, 0, None, key) == (no_update, no_update)
+
+
+def test_map_callback_switches_to_the_simplified_map_without_webgl(dash_app) -> None:
+    from dash_app.pages.map import render_map
+
+    theme = {"scheme": "dark", "vision": "standard", "id": "dark-standard"}
+    state = {**ViewState(map_zoom=12.5, map_lat=41.9, map_lon=-87.7).to_dict(), "__init__": True}
+    full, full_key = render_map(state, theme, None, 0, None, None)  # not checked yet: the full map
+    assert full.layout.map.zoom == 12.5
+    assert render_map(state, theme, None, 0, True, full_key) == (no_update, no_update)
+    simple, simple_key = render_map(state, theme, None, 0, False, full_key)
+    assert simple is not no_update and simple_key != full_key
+    assert {t.type for t in simple.data} <= {"choropleth", "scattergeo"}
+    assert "map" not in simple.to_plotly_json()["layout"]  # the saved MapLibre view is not applied
+    assert simple.layout.uirevision != full.layout.uirevision
 
 
 def test_tapping_the_map_selects_without_raising_the_sheet(dash_app) -> None:

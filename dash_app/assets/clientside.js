@@ -1,6 +1,6 @@
 /*
  * Browser-side helpers for clientside callbacks (dash_app/state.py, dash_app/pages/map.py).
- * Everything here is cosmetic or URL plumbing; all data work stays on the server.
+ * Everything here is cosmetic, URL plumbing or a browser signal (device, WebGL); all data work stays on the server.
  */
 (function () {
   "use strict";
@@ -33,6 +33,57 @@
   function sameDevice(a, b) {
     return !!a && !!b && a.touch === b.touch && a.compact === b.compact;
   }
+
+  /* WebGL check for the map. MapLibre (inside Plotly's map traces) needs WebGL; without it the map stays blank, so
+     the server draws a simplified SVG map instead. The check asks for a context with MapLibre's own attributes, so
+     it fails when MapLibre would. It runs once per page and releases the context straight away. */
+  var MAP_GL_ATTRIBUTES = {
+    alpha: true, stencil: true, depth: true, antialias: false,
+    preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: false,
+  };
+  var webglState = null;  // null = not checked yet
+  var webglSent = false;
+  var SIMPLIFIED_KEY = "aq-map-simplified";  // sessionStorage: MapLibre already failed in this tab
+
+  function simplifiedBefore() {
+    try { return window.sessionStorage.getItem(SIMPLIFIED_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  function probeWebgl() {
+    try {
+      var canvas = document.createElement("canvas");
+      var gl = canvas.getContext("webgl2", MAP_GL_ATTRIBUTES) || canvas.getContext("webgl", MAP_GL_ATTRIBUTES);
+      if (!gl) { return false; }
+      var lose = gl.getExtension("WEBGL_lose_context");
+      if (lose) { lose.loseContext(); }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function markWebgl(ok) {
+    webglState = ok;
+    document.documentElement.setAttribute("data-webgl", ok ? "true" : "false");
+  }
+
+  /* Safety net: MapLibre can still fail after the check passed (the browser refuses MapLibre's own canvas). Plotly
+     leaves that as an unhandled promise rejection, and dcc.Graph chains every later redraw on the failed one, so
+     the map could never be redrawn in place. Remember the result for this tab and reload once: the next load draws
+     the simplified map straight away (the view is in the URL, so it survives the reload). */
+  window.addEventListener("unhandledrejection", function (event) {
+    var reason = event.reason;
+    var text = String((reason && reason.message) || reason || "");
+    if (text.indexOf("Failed to initialize WebGL") < 0) { return; }
+    event.preventDefault();  // handled here, so no "Uncaught (in promise)" console error
+    if (webglState === false) { return; }
+    markWebgl(false);  // shows the notice even if the reload below cannot happen
+    console.warn("Map: WebGL could not start; reloading with the simplified map.");
+    try {
+      window.sessionStorage.setItem(SIMPLIFIED_KEY, "1");
+      if (simplifiedBefore()) { window.location.reload(); }
+    } catch (e) { /* no session storage: never reload (that could loop) */ }
+  });
 
   window.aq = {
     /* Current OS color scheme; also subscribes once so "Auto" follows OS changes live. */
@@ -132,6 +183,14 @@
       if (sameDevice(current, lastDevice)) { return noUpdate(); }
       lastDevice = current;
       return current;
+    },
+
+    /* Can this browser start WebGL? Checked once; later navigations leave the store alone. */
+    webgl: function () {
+      if (webglState === null) { markWebgl(!simplifiedBefore() && probeWebgl()); }
+      if (webglSent) { return noUpdate(); }
+      webglSent = true;
+      return webglState;
     },
 
     toggleSheet: function (_n, open) {

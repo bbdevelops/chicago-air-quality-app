@@ -47,6 +47,13 @@ The suite currently covers:
   - touch gestures go through `touch_drag()`, which sends real touch events with Chromium's
     CDP `Input.dispatchTouchEvent`, so native scrolling and `preventDefault` behave as on a
     phone (Playwright's `touchscreen` only taps)
+  - browsers without WebGL: `device_page(..., webgl="off")` adds an init script that makes
+    `canvas.getContext("webgl"/"webgl2")` return `null`, as a browser with WebGL off or broken
+    does. The map must fall back to the simplified SVG map, with its notice, tap-to-select,
+    Reset view and theme switch. `webgl="maplibre"` fails only MapLibre's own canvas, which
+    exercises the reload safety net.
+  - the map test checks that MapLibre actually got a WebGL context. A canvas alone proves
+    nothing, because MapLibre adds it before asking for WebGL.
 
 ## Run Tests
 
