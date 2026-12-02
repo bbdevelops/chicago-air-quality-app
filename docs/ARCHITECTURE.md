@@ -138,6 +138,11 @@ A shared link (`?theme=light&vision=cvd`) overrides the viewer's saved theme onl
 ## Design decisions worth knowing
 
 - **The map never remounts.** It lives in the shell and is hidden (not removed) on other views, so zoom survives navigation and WebGL is not re-initialized.
+- **No WebGL, simplified map.** The map's MapLibre traces need WebGL, and without it the map stays blank. The other views are SVG and are unaffected.
+  - `window.aq.webgl()` asks for a WebGL context once per page, using MapLibre's own context attributes, and puts the result in the `webgl` store and `html[data-webgl]`.
+  - When it fails, `build_map_figure(..., webgl=False)` draws the same layers as plain SVG geo traces (`Choropleth`, `Scattergeo`), with no street basemap. Heatmap mode becomes colored sensor dots.
+  - A dismissible notice explains why.
+  - If MapLibre still fails after the check passed, a listener catches its `Failed to initialize WebGL` rejection and reloads the page once with the simplified map. The result is remembered for the tab in `sessionStorage`. A reload is needed because `dcc.Graph` chains every redraw on the previous one, so the failed draw would block all later ones.
 - **Geometry travels once.** The boundaries are simplified with `shapely.coverage_simplify`, which keeps shared borders shared, from 55.5k vertices to 6.9k. They are served from `/geo/neighborhoods-<hash>.geojson` with an immutable cache header, and figures reference that URL instead of embedding 1.3 MB on every update. Borders are a single transparent choropleth trace, not ~98 line traces.
 - **Only what's visible is computed.** Each view's callbacks run only while it is mounted. The map callback skips re-rendering when its inputs did not change, for example when a Trends-only control moves.
 - **Cached selections are small.** `compute_selection` returns aggregated frames only, never the filtered raw rows, so 32 cached selections cost little memory on a 512 MB instance.
@@ -155,5 +160,5 @@ A shared link (`?theme=light&vision=cvd`) overrides the viewer's saved theme onl
 | Vectorized IDW | `tests/test_estimation_vectorized.py` | Matches the original per-neighborhood loop (`tests/reference_idw.py`) on randomized cases. |
 | Core units | `tests/test_dashboard_data.py`, `test_state_and_windows.py`, `test_geo.py`, `test_palettes.py`, `test_loading.py` | Aggregations, AQI, URL round trips, date rules, geometry, palette accessibility (contrast, colorblind distinctness). |
 | Dash layer | `tests/test_dash_app.py` | Hubs, bindings, figure builders, legend, panel, routes, callbacks called directly. |
-| Browser | `tests/e2e/test_browser.py` (`pytest -m e2e`) | Real Chromium at desktop, tablet and phone sizes: map above the fold, no horizontal scroll, every view renders, theme persistence, share links, the map staying mounted. |
+| Browser | `tests/e2e/test_browser.py` (`pytest -m e2e`) | Real Chromium at desktop, tablet and phone sizes: map above the fold (and MapLibre actually started), no horizontal scroll, every view renders, theme persistence, share links, the map staying mounted, the simplified map without WebGL. |
 | Pipeline | `tests/test_*.py` for scripts | Cleaning and spatial-assignment logic. |

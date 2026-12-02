@@ -1,5 +1,23 @@
 # Changelog — Chicago Air Quality Project
 
+## 2026-12-02 — Simplified map when WebGL is unavailable
+
+### Fixed
+- **Blank map in browsers that can't start WebGL.** The map's MapLibre layer needs WebGL. When a browser can't
+  create a WebGL context, for example the owner's desktop Firefox after a graphics problem, the map stayed blank
+  with only console errors. The other views were unaffected.
+
+### Added
+- **Simplified map.** When WebGL is unavailable, the map draws the same neighborhoods, colors, hover,
+  tap-to-select, sensors and complaints as plain SVG, without the street basemap. Heatmap mode shows colored
+  sensor dots instead.
+- **Notice.** A dismissible note explains why the map is simplified and how to get the full map back: turn on
+  hardware acceleration, or use another browser.
+- **Safety net.** If MapLibre still fails after the WebGL check passed, the page reloads once into the
+  simplified map, and the view is kept.
+- **Browser tests.** New tests simulate a browser without WebGL. The map test now checks that MapLibre really
+  started, not just that a canvas exists.
+
 ## 2026-12-01 — Socrata API key authentication
 
 ### Fixed
