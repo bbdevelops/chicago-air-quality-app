@@ -445,6 +445,21 @@ def test_map_falls_back_without_webgl(device_page, base_url, device):
     for other in ("#map-toolbar .toolbar-scroll", "#map-toolbar .toolbar-row", ".map-actions", "#map-legend"):
         assert not _overlaps(box, pg.locator(other).bounding_box()), f"the notice covers {other}"
 
+    if device == "desktop":
+        # Zooming the simplified map works, and puts no (MapLibre-only) map position into share links.
+        scale = "document.querySelector('#map-graph .geo .choroplethlayer').getBoundingClientRect().width"
+        before = pg.evaluate(scale)
+        graph = pg.locator("#map-graph").bounding_box()
+        pg.mouse.move(graph["x"] + graph["width"] / 2, graph["y"] + graph["height"] / 2)
+        pg.mouse.wheel(0, -400)
+        settle(pg)
+        assert pg.evaluate(scale) > before
+        pg.locator("#share-button").click()
+        pg.wait_for_timeout(500)
+        assert "z=" not in pg.locator("#share-url").input_value()
+        pg.keyboard.press("Escape")
+        settle(pg)
+
     tap_a_neighborhood(pg)  # tap / click to select still works
     if device == "phone":
         assert "Details" in pg.locator("#panel-peek").inner_text()
