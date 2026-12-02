@@ -27,6 +27,29 @@ VIEWPORTS = {
 }
 IGNORED_CONSOLE = ("WebGL", "GPU stall", "favicon")
 
+# Browsers without WebGL (the owner's Firefox could not create any WebGL context, so the MapLibre map stayed blank).
+# The init script makes the matching getContext("webgl"/"webgl2") calls return null, as such a browser does.
+NO_WEBGL = {
+    "off": "true",  # every WebGL request fails: WebGL is off or broken in this browser
+    # The page's own check passes, but MapLibre's canvas fails (e.g. the GPU gives out after the page loaded).
+    "maplibre": "this.classList && this.classList.contains('maplibregl-canvas')",
+}
+_NO_WEBGL_SCRIPT = """(() => {
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+    if (/webgl/i.test(String(type)) && (%s)) { return null; }
+    return real.call(this, type, ...rest);
+  };
+})();"""
+
+# The MapLibre map really started (a canvas alone proves nothing: MapLibre adds it before asking for WebGL).
+MAPLIBRE_READY = """() => {
+  const gd = document.querySelector('#map-graph .js-plotly-plot');
+  const sub = gd && gd._fullLayout && gd._fullLayout.map && gd._fullLayout.map._subplot;
+  return !!(sub && sub.map && sub.map.painter && sub.map.painter.context && sub.map.painter.context.gl);
+}"""
+SIMPLIFIED_SHAPES = "#map-graph .geo .choroplethlocation"
+
 
 def _free_port() -> int:
     with socket.socket() as s:
@@ -65,13 +88,15 @@ def browser():
         b.close()
 
 
-def _new_page(browser, device: str, viewport: dict | None = None):
+def _new_page(browser, device: str, viewport: dict | None = None, webgl: str = "on"):
     options = {**VIEWPORTS[device], **({"viewport": viewport} if viewport else {})}
     ctx = browser.new_context(**options)
     # Skip the welcome card, but only on the first load (a reload must keep the prefs the test saved).
     ctx.add_init_script(
         "if (!localStorage.getItem('prefs')) localStorage.setItem('prefs', JSON.stringify({tour_seen: true}))"
     )
+    if webgl != "on":
+        ctx.add_init_script(_NO_WEBGL_SCRIPT % NO_WEBGL[webgl])
     pg = ctx.new_page()
     pg.errors = []
     pg.on("console", lambda m: pg.errors.append(m.text) if m.type == "error" and not m.text.startswith(IGNORED_CONSOLE) else None)
@@ -89,11 +114,11 @@ def page(request, browser):
 
 @pytest.fixture
 def device_page(browser):
-    """Factory for one device (optionally another viewport size): ``device_page("phone", {"width": 390, ...})``."""
+    """Factory for one device (optionally another viewport size, or no WebGL): ``device_page("phone", webgl="off")``."""
     contexts = []
 
-    def make(device: str, viewport: dict | None = None):
-        ctx, pg = _new_page(browser, device, viewport)
+    def make(device: str, viewport: dict | None = None, webgl: str = "on"):
+        ctx, pg = _new_page(browser, device, viewport, webgl)
         contexts.append(ctx)
         return pg
 
@@ -119,6 +144,7 @@ def test_map_is_the_first_thing_you_see(page, base_url):
     viewport = page.viewport_size
     assert box["y"] < 80 and box["height"] > viewport["height"] * 0.5
     assert page.locator("#map-graph .maplibregl-canvas, #map-graph canvas").count() > 0
+    assert page.evaluate(MAPLIBRE_READY), "the MapLibre map did not start (no WebGL context)"
     assert page.evaluate("document.documentElement.scrollWidth") <= viewport["width"]
     assert page.errors == []
 
@@ -222,9 +248,14 @@ def touch_drag(pg, x: float, y: float, dx: float, dy: float, steps: int = 12) ->
 
 
 def tap_a_neighborhood(pg) -> None:
+    """Tap (touch screens) or click (desktop) points on the map until one selects a neighborhood."""
     box = pg.locator("#map-graph").bounding_box()
     for fx, fy in [(0.55, 0.45), (0.6, 0.55), (0.5, 0.6), (0.65, 0.4)]:
-        pg.touchscreen.tap(box["x"] + box["width"] * fx, box["y"] + box["height"] * fy)
+        x, y = box["x"] + box["width"] * fx, box["y"] + box["height"] * fy
+        if pg.device == "desktop":
+            pg.mouse.click(x, y)
+        else:
+            pg.touchscreen.tap(x, y)
         settle(pg, 800)
         if "has-selection" in (pg.locator("#panel").get_attribute("class") or ""):
             return
@@ -393,4 +424,61 @@ def test_calendar_uses_the_full_width_in_portrait(device_page, base_url):
     pg.set_viewport_size({"width": 844, "height": 390})  # rotate to landscape: the wide layout comes back
     settle(pg, 1200)
     assert "Week of" in pg.evaluate(ticks)
+    assert pg.errors == []
+
+
+# ── Browsers without WebGL: a simplified (SVG) map instead of a blank one ────────
+def _overlaps(a: dict, b: dict) -> bool:
+    return a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"] and a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"]
+
+
+@pytest.mark.parametrize("device", ["desktop", "phone"])
+def test_map_falls_back_without_webgl(device_page, base_url, device):
+    pg = device_page(device, webgl="off")
+    open_app(pg, base_url)
+    assert pg.evaluate("document.documentElement.getAttribute('data-webgl')") == "false"
+    shapes = pg.locator(SIMPLIFIED_SHAPES)
+    assert shapes.count() > 50, "the neighborhoods should be drawn without WebGL"
+    notice = pg.locator("#map-notice")
+    assert notice.is_visible() and "WebGL" in notice.inner_text()
+    box = pg.locator("#map-notice .map-notice-box").bounding_box()
+    for other in ("#map-toolbar .toolbar-scroll", "#map-toolbar .toolbar-row", ".map-actions", "#map-legend"):
+        assert not _overlaps(box, pg.locator(other).bounding_box()), f"the notice covers {other}"
+
+    tap_a_neighborhood(pg)  # tap / click to select still works
+    if device == "phone":
+        assert "Details" in pg.locator("#panel-peek").inner_text()
+    else:
+        assert pg.locator("#neighborhood-detail").is_visible()
+
+    reset = pg.locator("#reset-view")
+    reset.tap() if device == "phone" else reset.click()
+    settle(pg)
+    pg.locator("#theme-toggle").click()
+    settle(pg)
+    assert shapes.count() > 50  # still drawn after a viewport reset and a theme switch
+
+    close = pg.locator("#map-notice-close")
+    close.tap() if device == "phone" else close.click()
+    settle(pg)
+    assert not notice.is_visible()
+    pg.reload(wait_until="networkidle")
+    settle(pg, 1200)
+    assert shapes.count() > 50 and not notice.is_visible()  # dismissed for the rest of the visit
+    assert pg.errors == []
+
+
+def test_map_falls_back_when_maplibre_fails_after_the_check(device_page, base_url):
+    pg = device_page("desktop", webgl="maplibre")
+    loads = []
+    pg.on("load", lambda _: loads.append(1))
+    open_app(pg, base_url, "/?m=no2")
+    pg.wait_for_function(f"document.querySelectorAll('{SIMPLIFIED_SHAPES}').length > 50", timeout=30000)
+    settle(pg, 800)
+    assert len(loads) == 2, "expected exactly one reload into the simplified map"
+    assert "m=no2" in pg.url and "NO2" in pg.locator("#map-legend").inner_text()  # the view survived the reload
+    assert pg.evaluate("document.documentElement.getAttribute('data-webgl')") == "false"
+    assert pg.locator("#map-notice").is_visible()
+    tap_a_neighborhood(pg)  # nothing left over from the failed map sits on top of the new one
+    assert pg.locator("#neighborhood-detail").is_visible()
     assert pg.errors == []
