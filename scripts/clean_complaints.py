@@ -4,6 +4,12 @@ clean_complaints.py
 Clean the raw CDPH air-pollution complaints and spatially assign each
 complaint to the nearest Open Air Chicago sensor using Haversine distance.
 
+Data fixes:
+  - The source repeats some complaints as exact duplicate rows; each
+    complaint_id is kept once, so complaint counts match everywhere.
+  - A resolved_date before the complaint_date, or in the future (e.g. 2206),
+    is impossible and is cleared (left empty).
+
 Inputs
 ------
   data/raw/cdph_air_complaints.csv   (from extract_complaints.py)
@@ -62,6 +68,29 @@ def find_nearest_sensor(
     return sensors.loc[idx, "sensor_name"], dists_km[idx] * 1000
 
 
+def drop_duplicate_complaints(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep the first row of each complaint_id (the source repeats some complaints)."""
+    deduped = df.drop_duplicates(subset=["complaint_id"], keep="first")
+    dropped = len(df) - len(deduped)
+    if dropped:
+        log.info("Dropped %d duplicate complaint rows (%d unique complaints).", dropped, len(deduped))
+    return deduped
+
+
+def clear_impossible_resolved_dates(df: pd.DataFrame, latest: pd.Timestamp) -> pd.DataFrame:
+    """Clear resolved_date values before the complaint_date or after ``latest``."""
+    if "resolved_date" not in df.columns:
+        return df
+    df = df.copy()
+    resolved = pd.to_datetime(df["resolved_date"], errors="coerce")
+    impossible = (resolved < df["complaint_date"]) | (resolved > latest)
+    if impossible.any():
+        log.info("Cleared %d impossible resolved_date values (before the complaint or in the future).",
+                 int(impossible.sum()))
+    df["resolved_date"] = resolved.mask(impossible)
+    return df
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -80,6 +109,10 @@ def main() -> None:
     before = len(df)
     df = df.dropna(subset=["complaint_date", "latitude", "longitude"])
     log.info("Dropped %d rows with missing date/location (%d remaining).", before - len(df), len(df))
+
+    df = drop_duplicate_complaints(df)
+    # One day of slack: the runner's clock is UTC, the dates are Chicago dates.
+    df = clear_impossible_resolved_dates(df, latest=pd.Timestamp.now().normalize() + pd.Timedelta(days=1))
 
     # ---- Parse dates & add time features ------------------------------------
     df["date"] = df["complaint_date"].dt.date
