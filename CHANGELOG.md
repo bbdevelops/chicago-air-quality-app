@@ -1,5 +1,26 @@
 # Changelog — Chicago Air Quality Project
 
+## 2026-12-22 — Correct day labels and complaint counts
+
+### Fixed
+- **Every sensor reading was labeled one day early.** The city publishes 24-hour means over UTC days, and
+  `startofperiod` is midnight UTC. The cleaner converted that to Chicago time (6 pm the day before) before taking
+  the date. Readings are now labeled with their UTC date.
+  - The newest day now shows up: on 2026-12-22 the site showed data through Dec 19 although the pull had Dec 20.
+  - Complaints are matched to the right sensor day. A complaint on day *D* used to be paired with the sensor day that
+    overlaps only 6 of its 24 hours; it is now paired with the one that covers 18.
+  - **Lead-Lag results move by one day.** Earlier data paired complaints with the next day's PM2.5. The correlations
+    stay near zero at every lag, so the finding is unchanged: complaints don't track citywide PM2.5.
+- **Duplicate complaints.** The source repeats some complaints as exact duplicate rows (48 of 1,940). The map,
+  Trends and Rankings counted them, while the neighborhood summary did not. Each complaint is now kept once, so
+  counts match everywhere.
+- **Impossible resolved dates** (before the complaint date, or in the future, such as 2206) are cleared. The app
+  doesn't show this column; it affects the cleaned file and the SQLite database.
+
+### Testing
+- New `tests/test_clean_openair.py`: UTC day labels (winter and summer), the newest day kept, duplicate sensor-days,
+  outlier flags. New tests for duplicate complaints and resolved dates.
+
 ## 2026-12-02 — Simplified map when WebGL is unavailable
 
 ### Fixed
