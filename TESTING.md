@@ -137,7 +137,10 @@ Use the checks below periodically to ensure tests fail when logic is wrong
 
 ## Interpreting Failures
 
-- `test_clean_complaints.py` failures usually indicate schema changes in raw Open Air files.
+- `test_clean_complaints.py` failures usually indicate schema changes in raw Open Air files, or a change in how
+  duplicate complaints and impossible resolved dates are handled.
+- `test_clean_openair.py` failures mean the day labels or the Open Air column mapping changed. A sensor day must
+  be the UTC date of `startofperiod`; converting it to Chicago time first labels every reading a day early.
 - `test_assign_neighborhoods.py` failures indicate geospatial behavior changes, often due to
   tolerance or geometry parsing edits.
 - `test_aggregate_hourly_to_daily.py` failures indicate chunk re-aggregation logic regressions.

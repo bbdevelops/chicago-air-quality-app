@@ -2,10 +2,16 @@
 clean_openair.py
 ----------------
 Clean the raw Open Air Chicago Day Aggregations:
-  - Convert timestamps from UTC → America/Chicago
-    - Drop rows where both PM2.5 and NO2 are missing
+  - Label each row with its UTC day (see "Day labels" below)
+  - Drop rows where both PM2.5 and NO2 are missing
   - Rename to clean snake_case columns
   - Flag outliers
+
+Day labels: each row is a 24-hour mean over one complete UTC day, and
+``startofperiod`` is that day's start (UTC midnight). The row is labeled with
+that UTC date. Converting the start to Chicago time first would turn midnight
+UTC into 18:00 or 19:00 the previous day, labeling every reading a day early.
+A UTC day runs 6 pm to 6 pm Chicago standard time (7 pm to 7 pm daylight time).
 
 Input:   data/raw/openair_daily.csv
 Output:  data/clean/openair_daily_cleaned.csv
@@ -19,43 +25,33 @@ from aqi import PM25_OUTLIER_LOWER, PM25_OUTLIER_UPPER
 log = setup_logging(__name__)
 
 
-def main() -> None:
-    CLEAN_DIR.mkdir(parents=True, exist_ok=True)
-
-    if not OPENAIR_RAW.exists():
-        log.error("Raw file not found: %s  — run extract_openair.py first.", OPENAIR_RAW)
-        return
-
-    df = pd.read_csv(OPENAIR_RAW)
-    log.info("Loaded %d raw rows.", len(df))
-
-    # ---- Normalise column names to lowercase --------------------------------
-    df.columns = df.columns.str.lower()
-
-    # ---- Identify PM2.5 and NO2 columns (case-insensitive match) ------------
+def find_pollutant_columns(columns: pd.Index) -> tuple[str | None, str | None]:
+    """The PM2.5 and NO2 24-hour mean value columns (lowercase names), or None when absent."""
     pm25_col = None
     no2_col = None
-    for c in df.columns:
+    for c in columns:
         if "pm2_5" in c and "mass" in c and "mean" in c and "value" in c:
             pm25_col = c
         if "no2" in c and "mean" in c and "value" in c:
             no2_col = c
+    return pm25_col, no2_col
 
+
+def clean_openair(raw: pd.DataFrame) -> pd.DataFrame:
+    """Raw Day Aggregations rows -> one row per sensor and UTC day with the clean column names."""
+    df = raw.copy()
+    df.columns = df.columns.str.lower()
+
+    pm25_col, no2_col = find_pollutant_columns(df.columns)
     if pm25_col is None:
-        log.error("Could not identify PM2.5 mean column. Available: %s", list(df.columns))
-        return
-
+        raise ValueError(f"Could not identify the PM2.5 mean column. Available: {list(df.columns)}")
     log.info("PM2.5 column: %s", pm25_col)
     log.info("NO2 column:   %s", no2_col or "(not found)")
 
-    # ---- Convert timestamp from UTC → Chicago --------------------------------
-    # Day Aggregations use "startofperiod" (not "time")
+    # ---- Day label: the UTC date of the period start (see module docstring) --
+    # Day Aggregations use "startofperiod"; files built from individual measurements use "time".
     time_col = "startofperiod" if "startofperiod" in df.columns else "time"
-    df[time_col] = pd.to_datetime(df[time_col], errors="coerce", utc=True)
-    df[time_col] = df[time_col].dt.tz_convert("America/Chicago")
-
-    # Extract date (local)
-    df["date"] = df[time_col].dt.date
+    df["date"] = pd.to_datetime(df[time_col], errors="coerce", utc=True).dt.date
 
     # ---- Numeric coercion ---------------------------------------------------
     df[pm25_col] = pd.to_numeric(df[pm25_col], errors="coerce")
@@ -67,10 +63,7 @@ def main() -> None:
 
     # ---- Drop rows only when all pollutant values are missing --------------
     before = len(df)
-    pollutant_cols = [pm25_col]
-    if no2_col:
-        pollutant_cols.append(no2_col)
-
+    pollutant_cols = [pm25_col] + ([no2_col] if no2_col else [])
     df = df.dropna(subset=pollutant_cols, how="all")
     log.info(
         "Dropped %d rows with both PM2.5 and NO2 missing (%d remaining).",
@@ -94,7 +87,6 @@ def main() -> None:
     }
     if no2_col:
         rename_map[no2_col] = "no2_mean"
-
     df = df.rename(columns=rename_map)
 
     # Keep only the columns we need
@@ -117,6 +109,20 @@ def main() -> None:
     before_agg = len(df)
     df = df.groupby(["sensor_name", "date"], as_index=False).agg(agg_dict)
     log.info("Aggregated %d rows into %d unique sensor-days.", before_agg, len(df))
+    return df
+
+
+def main() -> None:
+    CLEAN_DIR.mkdir(parents=True, exist_ok=True)
+
+    if not OPENAIR_RAW.exists():
+        log.error("Raw file not found: %s  — run extract_openair.py first.", OPENAIR_RAW)
+        return
+
+    raw = pd.read_csv(OPENAIR_RAW)
+    log.info("Loaded %d raw rows.", len(raw))
+
+    df = clean_openair(raw)
 
     # ---- Save ---------------------------------------------------------------
     df.to_csv(OPENAIR_CLEANED, index=False)

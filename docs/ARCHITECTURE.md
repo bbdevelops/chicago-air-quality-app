@@ -128,6 +128,7 @@ A shared link (`?theme=light&vision=cvd`) overrides the viewer's saved theme onl
 
 ## Glossary
 
+- **Sensor day**: the city publishes 24-hour means over **UTC days**, so a sensor day runs 6 pm to 6 pm Chicago standard time (7 pm to 7 pm in summer). `scripts/clean_openair.py` labels each reading with the UTC date of its `startofperiod`. Complaints keep their Chicago date, so a complaint on day *D* is paired with the sensor day that covers 18 of its 24 hours.
 - **Latest complete day**: the default window. It is the newest date on which at least half the usual number of sensors reported, so the headline AQI is a true 24-hour AQI.
 - **Context window**: Trends and Lead-Lag need history. They use `[max(data_start, min(start, end − 89 days)), end]` and highlight your selection inside it.
 - **Spike**: in the pipeline, `pm25_spike` flags a sensor-day above 35 µg/m³. In Lead-Lag, a *city-level* day counts as a spike when it is in the top N% of the context window.

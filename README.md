@@ -230,7 +230,7 @@ The primary analysis dataset — one row per sensor per day:
 | Column | Description |
 |--------|-------------|
 | `sensor_name` | Open Air sensor identifier |
-| `date` | Calendar date |
+| `date` | Sensor day: a UTC day (6 pm–6 pm Chicago standard time); complaints are matched by their Chicago date |
 | `pm25_mean` | Daily mean PM2.5 (µg/m³) |
 | `no2_mean` | Daily mean NO2 (ppb) |
 | `complaint_count` | 311 complaints assigned to this sensor that day |
